@@ -3,15 +3,11 @@ package com.soramc.anime.util;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.bukkit.entity.Player;
 
 public final class TextUtil {
 
-    private static final LegacyComponentSerializer AMPERSAND = LegacyComponentSerializer.builder()
-            .character('&')
-            .hexColors()
-            .useUnusualXRepeatedCharacterHexFormat()
-            .build();
+    private static final LegacyComponentSerializer AMP = LegacyComponentSerializer.legacyAmpersand();
 
     private TextUtil() {
     }
@@ -20,13 +16,16 @@ public final class TextUtil {
         if (text == null || text.isEmpty()) {
             return Component.empty();
         }
-        return AMPERSAND.deserialize(text).decorationIfAbsent(TextDecoration.ITALIC, TextDecoration.State.FALSE);
+        return AMP.deserialize(text).decoration(TextDecoration.ITALIC, false);
     }
 
-    public static String plain(Component component) {
-        if (component == null) {
-            return "";
+    public static void sendActionBar(Player player, String message) {
+        if (player != null && player.isOnline()) {
+            player.sendActionBar(color(message));
         }
-        return PlainTextComponentSerializer.plainText().serialize(component);
+    }
+
+    public static String formatMoney(double value) {
+        return String.format("%,.0f$", value);
     }
 }

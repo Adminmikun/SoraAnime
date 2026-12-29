@@ -1,6 +1,6 @@
 # =========================================================
-#  SoraAnime v1.2.2 — Cấu hình sự kiện Sora x Anime
-#  Chuẩn Leaf/Paper 26.2 • Java 25 • Hỗ trợ Java & Bedrock
+#  SoraAnime v2.0.2 — Cấu hình sự kiện Sora x Anime (từ số 0)
+#  Chuẩn Leaf/Paper 26.2 • Java 25 • Cross-Play Java & Bedrock
 # =========================================================
 
 general:
@@ -9,189 +9,156 @@ general:
   # Các thế giới cấm dùng kỹ năng gây sát thương
   disabled-worlds:
     - "world_spawn"
-  # Chặn kỹ năng gây sát thương trong vùng đất của người khác (GriefPrevention)
+  # Tôn trọng vùng đất GriefPrevention (Admin vẫn dùng được, PvE trong AdminClaim vẫn được đánh)
   respect-claims: true
-  # Cho phép kỹ năng gây sát thương lên người chơi khác hay chỉ quái
   allow-pvp-skills: true
-  # Thời gian chờ tối thiểu giữa 2 lần phát thông báo hạ gục toàn máy chủ (giây)
   kill-broadcast-cooldown-seconds: 5
 
-# Bật true khi bạn đã nạp Resource Pack 3D riêng cho 2 bộ Giáp Naruto
-# Khi false: giáp Naruto hiển thị dạng giáp da nhuộm chuẩn màu nhân vật (không bị lỗi ô tím-đen)
-naruto-pack:
-  enabled: false
+# Bật các model chưa có file .bbmodel của bạn sau khi bạn làm xong model và bỏ vào Pack
+# Khi false: vật phẩm vẫn hoạt động bình thường với ngoại hình vanilla/giáp nhuộm sạch (không bị ô tím-đen)
+custom-models:
+  armor-3d-body-display: true
+  unprovided-armor-sets: false
+  unprovided-weapons-and-kunai: false
+  unprovided-skill-items: false
+  unprovided-vfx-displays: false
 
-# Tổng chỉ số cả bộ giáp BẢN MUA (yếu hơn giáp Pass một chút)
-# Bộ 3 món (Blue Lock, Saitama) tự dồn đủ tổng chỉ số này vào Áo/Quần/Giày
+# Cấu hình thế giới Vô Hạn Thành thật (tự tạo void world khi bật server)
+infinity-castle:
+  enabled: true
+  world-name: "soraanime_infinity_castle"
+  sword-duration-seconds: 20
+  boss-duration-seconds: 45
+  drop-height: 22
+
+# Cấu hình NPC Dân Làng cầm Kiếm Diệt Quỷ (giao dịch đổi đồ cày chay)
+npc:
+  name: "&c&lThợ Rèn &e&lDiệt Quỷ &7(Đổi Đồ)"
+
+# Chỉ số Giáp Bản Mua (Mặc giáp chỉ buff chỉ số/Effect/Hào quang — 0 skill tay không!)
 premium-armor-stats:
   total-armor: 32.0
   total-toughness: 20.0
   total-bonus-health: 20.0
   total-knockback-resistance: 0.30
-  total-speed-bonus: 0.20
+  total-speed-bonus: 0.18
   protection-level: 7
 
-# Tổng chỉ số cả bộ giáp BẢN CÀY CHAY (ngang giáp Sắt, không skill/hiệu ứng)
+# Chỉ số Giáp Bản Cày Chay (ngang giáp Sắt, đổi ở NPC Dân Làng)
 free-armor-stats:
   total-armor: 15.0
 
-# Giá bán BẢN MUA trọn bộ bằng SoraCoin (1 Coin = 1.000đ)
+# Kích thước biến hình khi mặc đủ bộ Custom Titan
+titan-transform:
+  player-scale: 2.8
+  player-step-height: 1.8
+  player-entity-range: 5.5
+
+# Giá bán Coin trong Menu /anime (tặng kèm luôn Item Kỹ Năng khi mua đủ bộ bản Coin!)
 prices-coin:
   anime_butler_nam: 69
   anime_maid_nu: 79
   anime_maid_nu_sakura: 79
   anime_maid_nam: 79
-  anime_bluelock: 89
+  anime_bluelock_u20: 89
+  anime_bluelock_team_z: 89
   anime_bluelock_bm: 89
-  infinity_sword: 99
+  anime_bluelock_nagi: 99
   anime_saitama: 119
+  anime_saitama_serious: 129
   anime_gojo: 149
   anime_gojo_shinjuku: 149
+  anime_aot_scout: 139
+  anime_custom_titan: 159
   anime_naruto_kurama: 139
   anime_akatsuki: 139
-  # 5 Vũ khí Naruto bản Coin (OP, đã gắn sẵn CustomModelData 78202-78206)
+  # Vũ khí & Item kỹ năng bán lẻ
+  nhat_luan_dao: 99
+  odm_dual_blades: 89
   kiem_kusanagi: 89
   dai_dao_samehada: 95
   quat_gunbai: 89
   luoi_hai_hidan: 85
   gay_luc_dao: 109
+  skill_item_default: 49
 
-# Vũ khí mua bằng tiền Vault (cày chay)
-prices-vault:
-  kunai_phi_loi_than: 50000.0
-  kunai-pack-amount: 16
+# Giá mua 10 loại Kunai bằng tiền Vault (cày chay) — mỗi lần mua nhận 16 cây
+kunai-vault-prices:
+  kunai_thuong: 12000.0
+  kunai_bua_no: 45000.0
+  kunai_phi_loi_than: 60000.0
+  kunai_khoi_mu: 28000.0
+  kunai_loi_don: 52000.0
+  kunai_bang_tuyet: 40000.0
+  kunai_hoa_don: 44000.0
+  kunai_doc_to: 38000.0
+  kunai_huyet_nguyet: 65000.0
+  kunai_luong_tu: 58000.0
+  pack-amount: 16
 
-# Giá đổi từng món BẢN CÀY CHAY (nguyên liệu giao dịch tự do)
-trade-costs:
-  helmet:
-    shard: 96
-    crystal: 3
-    emblem: 0
-  boots:
-    shard: 96
-    crystal: 3
-    emblem: 0
-  leggings:
-    shard: 144
-    crystal: 6
-    emblem: 1
-  chestplate:
-    shard: 192
-    crystal: 8
-    emblem: 2
-  # Ghép 16 Mảnh Linh Lực -> 1 Tinh Thạch Chú Thuật
-  craft-crystal-shards: 16
-
-# Tỷ lệ rơi Mảnh Linh Lực khi đánh quái thường (0.0 -> 1.0)
+# Tỷ lệ rơi nguyên liệu cày chay khi đánh quái
 mob-drops:
   enabled: true
-  shard-chance: 0.12
+  shard-chance: 0.14
   min-amount: 1
   max-amount: 2
 
-# Cấu hình hồi chiêu và sát thương kỹ năng
-skills:
-  gojo-purple-cooldown: 14
-  gojo-purple-damage: 34.0
-  gojo-void-cooldown: 22
-  gojo-void-duration-seconds: 6
-  saitama-punch-cooldown: 12
-  saitama-punch-damage: 38.0
-  saitama-barrage-cooldown: 16
-  saitama-barrage-damage-per-hit: 9.0
-  bluelock-shot-cooldown: 10
-  bluelock-shot-damage: 30.0
-  bluelock-vision-cooldown: 18
-  butler-knives-cooldown: 8
-  butler-knives-damage: 22.0
-  butler-time-cooldown: 18
-  maid-heal-radius: 6.0
-  maid-heal-amount: 1.5
-  sword-cooldown: 6
-  sword-base-damage: 34.0
-  naruto-rasengan-cooldown: 12
-  naruto-rasengan-damage: 34.0
-  naruto-kurama-cooldown: 20
-  akatsuki-push-cooldown: 14
-  akatsuki-push-damage: 32.0
-  akatsuki-amaterasu-cooldown: 18
-  akatsuki-amaterasu-damage-per-tick: 7.5
-  naruto-weapon-cooldown: 6
-  naruto-weapon-base-damage: 32.0
-  kunai-throw-damage: 18.0
-
-# Thông báo hạ gục riêng thuần Việt (chỉ kích hoạt với bản Mua & Nhật Luân Vô Hạn Đao)
-kill-announcements:
-  anime_gojo: "&5[SoraAnime] &b{attacker} &7đã xóa sổ &f{victim} &7bằng &5&lHư Thức: Tử&7!"
-  anime_gojo_shinjuku: "&5[SoraAnime] &d{attacker} &7đã xóa sổ &f{victim} &7bằng &5&lHư Thức: Tử&7!"
-  anime_saitama: "&6[SoraAnime] &e{attacker} &7đã thổi bay &f{victim} &7chỉ với &c&lĐấm Nghiêm Túc&7!"
-  anime_bluelock: "&9[SoraAnime] &b{attacker} &7đã tung &b&lCú Sút Trực Diện &7xé lưới &f{victim}&7!"
-  anime_bluelock_bm: "&4[SoraAnime] &c{attacker} &7đã tung &c&lCú Sút Trực Diện &7xé lưới &f{victim}&7!"
-  anime_maid_nu: "&d[SoraAnime] &f{attacker} &7đã dọn sạch &f{victim} &7bằng phép Hầu Gái &d♥"
-  anime_maid_nu_sakura: "&d[SoraAnime] &f{attacker} &7đã dọn sạch &f{victim} &7bằng phép Hầu Gái &d♥"
-  anime_maid_nam: "&d[SoraAnime] &f{attacker} &7đã dọn sạch &f{victim} &7bằng phép Hầu Gái &d♥"
-  anime_butler_nam: "&e[SoraAnime] &6{attacker} &7đã tiễn &f{victim} &7rời bàn tiệc đúng giờ!"
-  infinity_sword: "&c[SoraAnime] &e{attacker} &7đã trảm &f{victim} &7dưới ánh đèn &c&lVô Hạn Thành&7!"
-  anime_naruto_kurama: "&6[SoraAnime] &e{attacker} &7đã nghiền nát &f{victim} &7bằng &b&lLoa Toàn Hoàn Cửu Vĩ&7!"
-  anime_akatsuki: "&4[SoraAnime] &c{attacker} &7đã tiễn &f{victim} &7vào hư vô bằng &4&lThần La Thiên Chinh&7!"
-  kunai_phi_loi_than: "&e[SoraAnime] &f{attacker} &7vừa phóng &e&lKunai Phi Lôi Thần &7hạ gục &f{victim} &7trong chớp mắt!"
-  kiem_kusanagi: "&b[SoraAnime] &f{attacker} &7đã xuyên thủng &f{victim} &7bằng &b&lKiếm Kusanagi Lôi Độn&7!"
-  dai_dao_samehada: "&3[SoraAnime] &9{attacker} &7đã nuốt chửng linh lực của &f{victim} &7bằng &3&lĐại Đao Samehada&7!"
-  quat_gunbai: "&c[SoraAnime] &f{attacker} &7đã thổi bay &f{victim} &7bằng &c&lQuạt Chiến Gunbai&7!"
-  luoi_hai_hidan: "&4[SoraAnime] &c{attacker} &7đã hiến tế &f{victim} &7dưới &4&lLưỡi Hái Tam Nhận&7!"
-  gay_luc_dao: "&6[SoraAnime] &e{attacker} &7đã xóa sổ &f{victim} &7bằng &6&lGậy Lục Đạo Cầu Đạo Ngọc&7!"
-
-# Cấu hình 3 Trùm Sự Kiện siêu mạnh (Raid Boss)
+# Cấu hình 7 Raid Boss Siêu Cấp (máu cơ bản 5,000 - 10,000 HP theo yêu cầu)
 boss:
   auto-schedule:
     enabled: true
-    # Khung giờ tự xuất hiện theo giờ Việt Nam (UTC+7)
     hours: [12, 15, 19, 21]
     minute: 0
-  # Tọa độ mặc định (dùng /anime boss setspawn để cập nhật nhanh trong game)
   spawn:
     world: "world"
     x: 0.5
     y: 80.0
     z: 0.5
-  # Cộng thêm máu theo mỗi người chơi đứng trong bán kính 40 ô
-  hp-scale-per-player: 800.0
-  # Chặn sát thương tối đa mỗi đòn đánh vào Boss (chống kết liễu quá nhanh)
+  hp-scale-per-player: 1200.0
   max-damage-per-hit: 45.0
-  # Sát thương tối thiểu để được tính quà tham gia
-  min-participation-damage: 120.0
-  # Thời gian tối đa tồn tại (phút)
+  min-participation-damage: 80.0
   despawn-minutes: 20
-  # Số đệ tử tối đa đang sống quanh Boss (giữ mượt TPS)
   max-minions: 6
   types:
+    bluelock_egoist:
+      name: "&b&lVua Sân Cỏ Egoist"
+      base-hp: 5000.0
+      attack-damage: 38.0
+      true-damage: 8.0
+      scale: 1.85
+    butler_shadow:
+      name: "&6&lQuản Gia Bóng Đêm"
+      base-hp: 5500.0
+      attack-damage: 40.0
+      true-damage: 9.0
+      scale: 1.85
     cursed_lord:
       name: "&5&lChúa Tể Chú Nguyền"
-      base-hp: 7500.0
-      attack-damage: 22.0
-      true-damage: 4.5
-      armor-set: "anime_gojo"
-      scale: 1.55
-      top1-tag: "khac_tinh_chu_nguyen"
+      base-hp: 6500.0
+      attack-damage: 44.0
+      true-damage: 11.0
+      scale: 1.90
     infinity_demon:
       name: "&c&lÁc Ma Vô Hạn Thành"
-      base-hp: 8500.0
-      attack-damage: 24.0
-      true-damage: 5.0
-      armor-set: "anime_gojo_shinjuku"
-      scale: 1.60
-      top1-tag: "vo_han_thanh"
+      base-hp: 7000.0
+      attack-damage: 46.0
+      true-damage: 12.0
+      scale: 1.95
+    shinobi_lord:
+      name: "&4&lChúa Tể Nhẫn Giả"
+      base-hp: 7500.0
+      attack-damage: 48.0
+      true-damage: 12.0
+      scale: 1.95
     meteor_titan:
-      name: "&6&lQuái Vật Thiên Thạch"
+      name: "&e&lQuái Vật Thiên Thạch"
+      base-hp: 8500.0
+      attack-damage: 54.0
+      true-damage: 14.0
+      scale: 2.00
+    colossal_titan:
+      name: "&4&lTitan Tiến Công Khổng Lồ"
       base-hp: 10000.0
-      attack-damage: 28.0
-      true-damage: 6.0
-      armor-set: "anime_saitama"
-      scale: 1.65
-      top1-tag: "huyen_thoai_anime"
-
-# Danh hiệu DeluxeTags (slots 120-135)
-tags:
-  normal-emblem-cost: 4
-  normal-vault-cost: 250000.0
-  rare-emblem-cost: 10
+      attack-damage: 60.0
+      true-damage: 16.0
+      scale: 3.50
