@@ -5,6 +5,7 @@ import com.soramc.anime.item.AnimeItemFactory;
 import com.soramc.anime.model.AnimeSetType;
 import com.soramc.anime.model.ArmorTier;
 import com.soramc.anime.model.MaterialType;
+import com.soramc.anime.model.NarutoWeaponType;
 import com.soramc.anime.util.TextUtil;
 import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
@@ -30,7 +31,11 @@ public final class SoraAnimeCommand implements CommandExecutor, TabCompleter {
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (args.length == 0) {
             if (!(sender instanceof Player player)) {
-                sender.sendMessage("Lệnh /soraanime chỉ dùng trong game hoặc kèm tham số quản trị.");
+                sender.sendMessage("Lệnh /anime chỉ dùng trong game hoặc kèm tham số quản trị.");
+                return true;
+            }
+            if (!player.hasPermission("soraanime.use")) {
+                player.sendMessage(TextUtil.color(plugin.prefix() + "&cBạn không có quyền sử dụng lệnh này."));
                 return true;
             }
             plugin.getMenuManager().openHub(player);
@@ -58,7 +63,7 @@ public final class SoraAnimeCommand implements CommandExecutor, TabCompleter {
 
     private void handleGive(CommandSender sender, String[] args) {
         if (args.length < 3) {
-            sender.sendMessage(TextUtil.color(plugin.prefix() + "&eDùng: /soraanime give <người_chơi> <bộ_giáp|infinity_sword|shard|crystal|emblem> [free|premium] [số_lượng]"));
+            sender.sendMessage(TextUtil.color(plugin.prefix() + "&eDùng: /anime give <người_chơi> <bộ_giáp|infinity_sword|vũ_khí_naruto|shard|crystal|emblem> [free|premium|số_lượng]"));
             return;
         }
         Player target = Bukkit.getPlayerExact(args[1]);
@@ -70,8 +75,16 @@ public final class SoraAnimeCommand implements CommandExecutor, TabCompleter {
         AnimeItemFactory factory = plugin.getItemFactory();
 
         if ("infinity_sword".equals(itemKey)) {
-            target.getInventory().addItem(factory.createInfinitySword());
+            giveSafe(target, factory.createInfinitySword());
             sender.sendMessage(TextUtil.color(plugin.prefix() + "&aĐã trao &cNhật Luân Vô Hạn Đao &acho &f" + target.getName()));
+            return;
+        }
+
+        NarutoWeaponType nw = NarutoWeaponType.fromId(itemKey);
+        if (nw != null) {
+            int amt = nw.isVaultMoney() ? Math.max(1, Math.min(16, plugin.getConfig().getInt("prices-vault.kunai-pack-amount", 16))) : 1;
+            giveSafe(target, factory.createNarutoWeapon(nw, amt));
+            sender.sendMessage(TextUtil.color(plugin.prefix() + "&aĐã trao &f" + amt + "x " + nw.getColoredName() + " &acho &f" + target.getName()));
             return;
         }
 
@@ -85,7 +98,7 @@ public final class SoraAnimeCommand implements CommandExecutor, TabCompleter {
                     amt = 1;
                 }
             }
-            target.getInventory().addItem(factory.createMaterial(mat, amt));
+            giveSafe(target, factory.createMaterial(mat, amt));
             sender.sendMessage(TextUtil.color(plugin.prefix() + "&aĐã trao &f" + amt + "x " + mat.getDisplayName() + " &acho &f" + target.getName()));
             return;
         }
@@ -99,7 +112,7 @@ public final class SoraAnimeCommand implements CommandExecutor, TabCompleter {
         for (EquipmentSlot slot : set.getSlots()) {
             ItemStack piece = factory.createArmorPiece(set, slot, tier);
             if (piece != null) {
-                target.getInventory().addItem(piece);
+                giveSafe(target, piece);
             }
         }
         sender.sendMessage(TextUtil.color(plugin.prefix() + "&aĐã trao trọn bộ &f" + set.getDisplayName()
@@ -108,7 +121,7 @@ public final class SoraAnimeCommand implements CommandExecutor, TabCompleter {
 
     private void handleBoss(CommandSender sender, String[] args) {
         if (args.length < 2) {
-            sender.sendMessage(TextUtil.color(plugin.prefix() + "&eDùng: /soraanime boss <spawn|kill|setspawn> [cursed_lord|infinity_demon|meteor_titan]"));
+            sender.sendMessage(TextUtil.color(plugin.prefix() + "&eDùng: /anime boss <spawn|kill|setspawn> [cursed_lord|infinity_demon|meteor_titan]"));
             return;
         }
         String action = args[1].toLowerCase();
@@ -140,10 +153,10 @@ public final class SoraAnimeCommand implements CommandExecutor, TabCompleter {
 
     private void sendAdminHelp(CommandSender sender) {
         sender.sendMessage(TextUtil.color(plugin.prefix() + "&eLệnh quản trị SoraAnime:"));
-        sender.sendMessage(TextUtil.color("  &f/soraanime give <người_chơi> <mã_đồ> [free|premium]"));
-        sender.sendMessage(TextUtil.color("  &f/soraanime boss spawn <cursed_lord|infinity_demon|meteor_titan>"));
-        sender.sendMessage(TextUtil.color("  &f/soraanime boss kill &7| &f/soraanime boss setspawn"));
-        sender.sendMessage(TextUtil.color("  &f/soraanime reload"));
+        sender.sendMessage(TextUtil.color("  &f/anime give <người_chơi> <mã_đồ> [free|premium]"));
+        sender.sendMessage(TextUtil.color("  &f/anime boss spawn <cursed_lord|infinity_demon|meteor_titan>"));
+        sender.sendMessage(TextUtil.color("  &f/anime boss kill &7| &f/anime boss setspawn"));
+        sender.sendMessage(TextUtil.color("  &f/anime reload"));
     }
 
     @Override
@@ -167,11 +180,24 @@ public final class SoraAnimeCommand implements CommandExecutor, TabCompleter {
                 out.add(set.getId());
             }
             out.addAll(List.of("infinity_sword", "shard", "crystal", "emblem"));
+            for (NarutoWeaponType w : NarutoWeaponType.values()) {
+                out.add(w.getId());
+            }
         } else if (args.length == 4 && "give".equalsIgnoreCase(args[0])) {
             out.addAll(List.of("premium", "free"));
         }
         String last = args[args.length - 1].toLowerCase();
         out.removeIf(s -> !s.toLowerCase().startsWith(last));
         return out;
+    }
+
+    private void giveSafe(Player target, ItemStack item) {
+        if (item == null) {
+            return;
+        }
+        var overflow = target.getInventory().addItem(item);
+        for (ItemStack rem : overflow.values()) {
+            target.getWorld().dropItemNaturally(target.getLocation(), rem);
+        }
     }
 }

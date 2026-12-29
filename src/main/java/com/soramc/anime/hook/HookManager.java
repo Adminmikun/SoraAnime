@@ -8,23 +8,28 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.RegisteredServiceProvider;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
- * Reflection-based soft hooks for PlayerPoints/SoraCoin, Vault, GriefPrevention, and LuckPerms.
- * Audited v1.0.2: fail-closed GriefPrevention check if claim exists and allowAccess lookup fails.
+ * Reflection-based soft hooks for SoraCoin/PlayerPoints, Vault, GriefPrevention, and LuckPerms.
+ * Hardened v1.2.0: caches reflection handles during initHooks(), resets stale hooks on reload,
+ * fails closed on GriefPrevention exceptions, and grants LuckPerms permissions by UUID (Bedrock-safe).
  */
 public final class HookManager {
 
-    private static final Pattern SAFE_NAME = Pattern.compile("^[A-Za-z0-9_.\\-]{1,32}$");
-    private static final Pattern SAFE_PERM = Pattern.compile("^[a-z0-9._\\-]{3,64}$");
+    private static final Pattern SAFE_PERM = Pattern.compile("^[a-z0-9._\\-]{1,80}$");
 
     private final SoraAnimePlugin plugin;
     private Object pointsApi;
     private Object vaultEconomy;
     private Object gpDataStore;
+    private Class<?> gpClaimClass;
+    private Method gpGetClaimAt;
+    private Method gpGetOwnerId;
+    private Method gpAllowAccess;
 
     public HookManager(SoraAnimePlugin plugin) {
         this.plugin = plugin;
@@ -32,41 +37,64 @@ public final class HookManager {
     }
 
     public void initHooks() {
-        Plugin pp = Bukkit.getPluginManager().getPlugin("PlayerPoints");
-        if (pp == null) {
-            pp = Bukkit.getPluginManager().getPlugin("SoraCoin");
-        }
-        if (pp != null && pp.isEnabled()) {
-            try {
+        // Clear stale references before re-initializing on /anime reload
+        this.pointsApi = null;
+        this.vaultEconomy = null;
+        this.gpDataStore = null;
+        this.gpClaimClass = null;
+        this.gpGetClaimAt = null;
+        this.gpGetOwnerId = null;
+        this.gpAllowAccess = null;
+
+        // 1. SoraCoin / PlayerPoints
+        try {
+            Plugin pp = Bukkit.getPluginManager().getPlugin("PlayerPoints");
+            if (pp == null) {
+                pp = Bukkit.getPluginManager().getPlugin("SoraCoin");
+            }
+            if (pp != null && pp.isEnabled()) {
                 Method getApi = pp.getClass().getMethod("getAPI");
                 this.pointsApi = getApi.invoke(pp);
-                plugin.getLogger().info("Đã kết nối điểm Coin qua " + pp.getName());
-            } catch (Exception ex) {
-                plugin.getLogger().warning("Không thể kết nối API Coin: " + ex.getMessage());
+                plugin.getLogger().info("Đã kết nối ví Coin qua " + pp.getName());
             }
+        } catch (Exception ex) {
+            plugin.getLogger().warning("Không thể kết nối PlayerPoints/SoraCoin: " + ex.getMessage());
         }
 
-        if (Bukkit.getPluginManager().isPluginEnabled("Vault")) {
-            try {
-                Class<?> econClass = Class.forName("net.milkbowl.vault.economy.Economy");
-                RegisteredServiceProvider<?> rsp = Bukkit.getServicesManager().getRegistration(econClass);
+        // 2. Vault Economy
+        try {
+            if (Bukkit.getPluginManager().isPluginEnabled("Vault")) {
+                Class<?> ecoClass = Class.forName("net.milkbowl.vault.economy.Economy");
+                RegisteredServiceProvider<?> rsp = Bukkit.getServicesManager().getRegistration(ecoClass);
                 if (rsp != null) {
                     this.vaultEconomy = rsp.getProvider();
-                    plugin.getLogger().info("Đã kết nối kinh tế Vault.");
+                    plugin.getLogger().info("Đã kết nối Vault Economy.");
                 }
-            } catch (Exception ex) {
-                plugin.getLogger().warning("Không thể kết nối Vault: " + ex.getMessage());
             }
+        } catch (Exception ex) {
+            plugin.getLogger().warning("Không thể kết nối Vault: " + ex.getMessage());
         }
 
-        Plugin gp = Bukkit.getPluginManager().getPlugin("GriefPrevention");
-        if (gp != null && gp.isEnabled()) {
-            try {
-                this.gpDataStore = gp.getClass().getField("dataStore").get(gp);
-                plugin.getLogger().info("Đã kết nối bảo vệ đất GriefPrevention.");
-            } catch (Exception ex) {
-                plugin.getLogger().warning("Không thể kết nối GriefPrevention: " + ex.getMessage());
+        // 3. GriefPrevention (cached reflection handles)
+        try {
+            Plugin gp = Bukkit.getPluginManager().getPlugin("GriefPrevention");
+            if (gp != null && gp.isEnabled()) {
+                Field dsField = gp.getClass().getField("dataStore");
+                this.gpDataStore = dsField.get(gp);
+                this.gpClaimClass = Class.forName("me.ryanhamshire.GriefPrevention.Claim");
+                if (this.gpDataStore != null) {
+                    this.gpGetClaimAt = gpDataStore.getClass().getMethod("getClaimAt", Location.class, boolean.class, gpClaimClass);
+                    this.gpGetOwnerId = gpClaimClass.getMethod("getOwnerID");
+                    try {
+                        this.gpAllowAccess = gpClaimClass.getMethod("allowAccess", Player.class);
+                    } catch (NoSuchMethodException ignored) {
+                        this.gpAllowAccess = null;
+                    }
+                    plugin.getLogger().info("Đã kết nối bảo vệ vùng đất GriefPrevention.");
+                }
             }
+        } catch (Exception ex) {
+            plugin.getLogger().warning("Không thể kết nối GriefPrevention: " + ex.getMessage());
         }
     }
 
@@ -134,31 +162,44 @@ public final class HookManager {
         return false;
     }
 
-    public boolean isBlockedByClaim(Player caster, Location loc) {
-        if (!plugin.getConfig().getBoolean("general.respect-claims", true) || gpDataStore == null || loc == null) {
+    public boolean depositVault(Player player, double amount) {
+        if (vaultEconomy == null || amount <= 0) {
             return false;
         }
         try {
-            Method getClaimAt = gpDataStore.getClass().getMethod("getClaimAt", Location.class, boolean.class, Class.forName("me.ryanhamshire.GriefPrevention.Claim"));
-            Object claim = getClaimAt.invoke(gpDataStore, loc, false, null);
-            if (claim == null) {
-                return false;
-            }
-            Method getOwnerID = claim.getClass().getMethod("getOwnerID");
-            Object ownerId = getOwnerID.invoke(claim);
-            if (ownerId != null && ownerId.equals(caster.getUniqueId())) {
-                return false;
-            }
-            try {
-                Method allowAccess = claim.getClass().getMethod("allowAccess", Player.class);
-                Object denyReason = allowAccess.invoke(claim, caster);
-                return denyReason != null;
-            } catch (NoSuchMethodException fallback) {
-                // Fail closed if another player's/admin claim exists and allowAccess signature differs
-                return true;
+            Method m = vaultEconomy.getClass().getMethod("depositPlayer", OfflinePlayer.class, double.class);
+            Object resp = m.invoke(vaultEconomy, player, amount);
+            if (resp != null) {
+                Method ok = resp.getClass().getMethod("transactionSuccess");
+                return Boolean.TRUE.equals(ok.invoke(resp));
             }
         } catch (Exception ex) {
             return false;
+        }
+        return false;
+    }
+
+    public boolean isBlockedByClaim(Player caster, Location loc) {
+        if (!plugin.getConfig().getBoolean("general.respect-claims", true) || gpDataStore == null || gpGetClaimAt == null || loc == null) {
+            return false;
+        }
+        try {
+            Object claim = gpGetClaimAt.invoke(gpDataStore, loc, true, null);
+            if (claim == null) {
+                return false;
+            }
+            Object ownerId = gpGetOwnerId.invoke(claim);
+            if (ownerId != null && ownerId.equals(caster.getUniqueId())) {
+                return false;
+            }
+            if (gpAllowAccess == null) {
+                return true;
+            }
+            Object denyReason = gpAllowAccess.invoke(claim, caster);
+            return denyReason != null;
+        } catch (Exception ex) {
+            // Fail closed when GriefPrevention is hooked but check throws unexpectedly
+            return true;
         }
     }
 
@@ -170,11 +211,17 @@ public final class HookManager {
         if (player == null || permission == null || !hasLuckPerms()) {
             return false;
         }
-        String name = player.getName();
-        if (!SAFE_NAME.matcher(name).matches() || !SAFE_PERM.matcher(permission).matches()) {
-            plugin.getLogger().warning("Từ chối cấp quyền không hợp lệ cho " + name + " -> " + permission);
+        return grantTagPermission(player.getUniqueId(), permission);
+    }
+
+    public boolean grantTagPermission(UUID uuid, String permission) {
+        if (uuid == null || permission == null || !hasLuckPerms()) {
             return false;
         }
-        return Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "lp user " + name + " permission set " + permission + " true");
+        if (!SAFE_PERM.matcher(permission).matches()) {
+            return false;
+        }
+        // Grant by UUID so Bedrock/Floodgate players with spaces or prefixes (* / +) always succeed
+        return Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "lp user " + uuid + " permission set " + permission + " true");
     }
 }

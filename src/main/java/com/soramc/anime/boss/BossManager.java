@@ -9,6 +9,7 @@ import com.soramc.anime.util.TextUtil;
 import net.kyori.adventure.bossbar.BossBar;
 import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
 import org.bukkit.Color;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -42,6 +43,7 @@ import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.Vector;
 
 import java.time.Duration;
+import java.time.DateTimeException;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
@@ -91,6 +93,14 @@ public final class BossManager implements Listener {
     }
 
     public void startScheduler() {
+        // Remove any leftover Boss/Minion entities from an unclean crash/restart
+        for (World w : Bukkit.getWorlds()) {
+            for (Entity e : w.getEntities()) {
+                if (isBossOrMinion(e)) {
+                    e.remove();
+                }
+            }
+        }
         stopScheduler();
         scheduleTask = new BukkitRunnable() {
             @Override
@@ -98,7 +108,12 @@ public final class BossManager implements Listener {
                 if (!plugin.getConfig().getBoolean("boss.auto-schedule.enabled", true) || isBossAlive()) {
                     return;
                 }
-                ZoneId zone = ZoneId.of(plugin.getConfig().getString("general.timezone", "Asia/Ho_Chi_Minh"));
+                ZoneId zone;
+                try {
+                    zone = ZoneId.of(plugin.getConfig().getString("general.timezone", "Asia/Ho_Chi_Minh"));
+                } catch (DateTimeException ex) {
+                    zone = ZoneId.of("Asia/Ho_Chi_Minh");
+                }
                 ZonedDateTime now = ZonedDateTime.now(zone);
                 List<Integer> hours = plugin.getConfig().getIntegerList("boss.auto-schedule.hours");
                 int targetMinute = plugin.getConfig().getInt("boss.auto-schedule.minute", 0);
@@ -152,6 +167,7 @@ public final class BossManager implements Listener {
     }
 
     public void setConfiguredSpawn(Location loc) {
+        if (loc == null || loc.getWorld() == null) return;
         plugin.getConfig().set("boss.spawn.world", loc.getWorld().getName());
         plugin.getConfig().set("boss.spawn.x", Math.round(loc.getX() * 10.0) / 10.0);
         plugin.getConfig().set("boss.spawn.y", Math.round(loc.getY() * 10.0) / 10.0);
@@ -179,7 +195,10 @@ public final class BossManager implements Listener {
 
         int nearbyPlayers = 0;
         for (Player p : loc.getWorld().getPlayers()) {
-            if (p.getLocation().distanceSquared(loc) <= 1600.0) {
+            if (!p.isDead()
+                    && p.getGameMode() != GameMode.CREATIVE
+                    && p.getGameMode() != GameMode.SPECTATOR
+                    && p.getLocation().distanceSquared(loc) <= 1600.0) {
                 nearbyPlayers++;
             }
         }
@@ -311,6 +330,7 @@ public final class BossManager implements Listener {
         if (targets.isEmpty()) {
             return;
         }
+        if (activeBossKey == null) return;
         switch (activeBossKey) {
             case "cursed_lord" -> {
                 center.getWorld().playSound(center, Sound.ENTITY_WARDEN_SONIC_BOOM, 1.0f, 1.3f);
@@ -380,7 +400,7 @@ public final class BossManager implements Listener {
     }
 
     private void applyBossDamage(Player target, double normalDmg, double trueDmg) {
-        if (target.isDead() || target.isInvulnerable()) {
+        if (target.isDead() || target.getGameMode() == GameMode.CREATIVE || target.getGameMode() == GameMode.SPECTATOR || target.isInvulnerable()) {
             return;
         }
         target.damage(normalDmg, activeBoss);
@@ -435,7 +455,15 @@ public final class BossManager implements Listener {
                 || cause == EntityDamageEvent.DamageCause.POISON
                 || cause == EntityDamageEvent.DamageCause.WITHER
                 || cause == EntityDamageEvent.DamageCause.FALL
-                || cause == EntityDamageEvent.DamageCause.BLOCK_EXPLOSION) {
+                || cause == EntityDamageEvent.DamageCause.BLOCK_EXPLOSION
+                || cause == EntityDamageEvent.DamageCause.ENTITY_EXPLOSION
+                || cause == EntityDamageEvent.DamageCause.VOID
+                || cause == EntityDamageEvent.DamageCause.FREEZE
+                || cause == EntityDamageEvent.DamageCause.CRAMMING
+                || cause == EntityDamageEvent.DamageCause.THORNS
+                || cause == EntityDamageEvent.DamageCause.MAGIC
+                || cause == EntityDamageEvent.DamageCause.FALLING_BLOCK
+                || cause == EntityDamageEvent.DamageCause.CONTACT) {
             event.setCancelled(true);
             return;
         }
@@ -476,7 +504,7 @@ public final class BossManager implements Listener {
 
         Player killer = event.getEntity().getKiller();
         if (killer != null) {
-            plugin.getKillListener().announceKill(killer, TextUtil.plain(TextUtil.color(activeBossName)), true);
+            plugin.getKillListener().announceKill(killer, event.getEntity(), TextUtil.plain(TextUtil.color(activeBossName)), true);
         }
 
         distributeRewards(killer);
@@ -484,7 +512,13 @@ public final class BossManager implements Listener {
     }
 
     private void distributeRewards(Player killer) {
-        List<Map.Entry<UUID, Double>> sorted = new ArrayList<>(damageMap.entrySet());
+        double minDmg = Math.max(0.0, plugin.getConfig().getDouble("boss.min-participation-damage", 120.0));
+        List<Map.Entry<UUID, Double>> sorted = new ArrayList<>();
+        for (Map.Entry<UUID, Double> e : damageMap.entrySet()) {
+            if (e.getValue() >= minDmg) {
+                sorted.add(e);
+            }
+        }
         sorted.sort(Map.Entry.comparingByValue(Comparator.reverseOrder()));
 
         Bukkit.broadcast(TextUtil.color(plugin.prefix() + activeBossName + " &a&lđã bị đánh bại!"));
@@ -502,8 +536,9 @@ public final class BossManager implements Listener {
                     giveSafe(p, factory.createMaterial(MaterialType.CRYSTAL, 6));
                     giveSafe(p, factory.createMaterial(MaterialType.SHARD, 48));
                     if (activeTop1Tag != null && !activeTop1Tag.isBlank()) {
-                        plugin.getHookManager().grantTagPermission(p, "deluxetags.tag." + activeTop1Tag);
-                        p.sendMessage(TextUtil.color(plugin.prefix() + "&dBạn đạt hạng 1 và mở khóa danh hiệu sự kiện!"));
+                        if (plugin.getHookManager().grantTagPermission(p, "deluxetags.tag." + activeTop1Tag)) {
+                            p.sendMessage(TextUtil.color(plugin.prefix() + "&dBạn đạt hạng 1 và mở khóa danh hiệu sự kiện!"));
+                        }
                     }
                 } else if (rank == 2) {
                     giveSafe(p, factory.createMaterial(MaterialType.EMBLEM, 2));
@@ -513,7 +548,7 @@ public final class BossManager implements Listener {
                     giveSafe(p, factory.createMaterial(MaterialType.EMBLEM, 1));
                     giveSafe(p, factory.createMaterial(MaterialType.CRYSTAL, 3));
                     giveSafe(p, factory.createMaterial(MaterialType.SHARD, 24));
-                } else if (entry.getValue() >= plugin.getConfig().getDouble("boss.min-participation-damage", 120.0)) {
+                } else {
                     giveSafe(p, factory.createMaterial(MaterialType.CRYSTAL, 1));
                     giveSafe(p, factory.createMaterial(MaterialType.SHARD, 16));
                 }
@@ -571,7 +606,10 @@ public final class BossManager implements Listener {
         List<Player> list = new ArrayList<>();
         double rSq = radius * radius;
         for (Player p : loc.getWorld().getPlayers()) {
-            if (!p.isDead() && p.getLocation().distanceSquared(loc) <= rSq) {
+            if (!p.isDead()
+                    && p.getGameMode() != GameMode.CREATIVE
+                    && p.getGameMode() != GameMode.SPECTATOR
+                    && p.getLocation().distanceSquared(loc) <= rSq) {
                 list.add(p);
             }
         }

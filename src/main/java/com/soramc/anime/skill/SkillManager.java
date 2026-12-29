@@ -3,8 +3,11 @@ package com.soramc.anime.skill;
 import com.soramc.anime.SoraAnimePlugin;
 import com.soramc.anime.item.AnimeItemFactory;
 import com.soramc.anime.model.AnimeSetType;
+import com.soramc.anime.model.NarutoWeaponType;
 import com.soramc.anime.util.TextUtil;
 import org.bukkit.Color;
+import org.bukkit.GameMode;
+import org.bukkit.Tag;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Particle;
@@ -17,7 +20,13 @@ import org.bukkit.entity.Allay;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.NamespacedKey;
+import org.bukkit.entity.AbstractArrow;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Trident;
+import org.bukkit.event.entity.ProjectileHitEvent;
+import org.bukkit.event.entity.ProjectileLaunchEvent;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.entity.Tameable;
 import org.bukkit.entity.Villager;
 import org.bukkit.entity.WanderingTrader;
@@ -30,6 +39,7 @@ import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerItemHeldEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
@@ -54,11 +64,15 @@ public final class SkillManager implements Listener {
 
     private final SoraAnimePlugin plugin;
     private final AnimeItemFactory factory;
+    private final NamespacedKey keyThrownKunai;
+    private final NamespacedKey keyKunaiBlink;
     private final Map<String, Long> cooldowns = new ConcurrentHashMap<>();
 
     public SkillManager(SoraAnimePlugin plugin, AnimeItemFactory factory) {
         this.plugin = plugin;
         this.factory = factory;
+        this.keyThrownKunai = new NamespacedKey(plugin, "thrown_kunai");
+        this.keyKunaiBlink = new NamespacedKey(plugin, "kunai_blink");
     }
 
     @EventHandler
@@ -74,7 +88,9 @@ public final class SkillManager implements Listener {
     public void onDrawSword(PlayerItemHeldEvent event) {
         Player player = event.getPlayer();
         ItemStack next = player.getInventory().getItem(event.getNewSlot());
-        if (!factory.isInfinitySword(next)) {
+        boolean isInf = factory.isInfinitySword(next);
+        NarutoWeaponType nw = isInf ? null : factory.getNarutoWeapon(next);
+        if (!isInf && nw == null) {
             return;
         }
         String key = player.getUniqueId() + ":sword_draw";
@@ -84,8 +100,11 @@ public final class SkillManager implements Listener {
         }
         cooldowns.put(key, now + 1500L);
 
-        int mode = factory.getSwordMode(next);
-        playSwordDrawVfx(player, mode);
+        if (isInf) {
+            playSwordDrawVfx(player, factory.getSwordMode(next));
+        } else {
+            playNarutoWeaponDrawVfx(player, nw);
+        }
     }
 
     /**
@@ -97,7 +116,9 @@ public final class SkillManager implements Listener {
             return;
         }
         ItemStack hand = attacker.getInventory().getItemInMainHand();
-        if (!factory.isInfinitySword(hand)) {
+        boolean isInf = factory.isInfinitySword(hand);
+        NarutoWeaponType nw = isInf ? null : factory.getNarutoWeapon(hand);
+        if (!isInf && nw == null) {
             return;
         }
         String key = attacker.getUniqueId() + ":sword_hit_vfx";
@@ -107,9 +128,21 @@ public final class SkillManager implements Listener {
         }
         cooldowns.put(key, now + 250L);
 
-        int mode = factory.getSwordMode(hand);
         Location hitLoc = target.getLocation().add(0, target.getHeight() * 0.55, 0);
         World world = hitLoc.getWorld();
+        if (nw != null) {
+            spawnDust(hitLoc, nw.getPrimaryColor(), 1.35f);
+            spawnDust(hitLoc.clone().add(0, 0.25, 0), nw.getSecondaryColor(), 1.1f);
+            switch (nw) {
+                case KUNAI_PHI_LOI_THAN, KIEM_KUSANAGI -> world.spawnParticle(Particle.ELECTRIC_SPARK, hitLoc, 8, 0.35, 0.35, 0.35, 0.08);
+                case DAI_DAO_SAMEHADA -> world.spawnParticle(Particle.SPLASH, hitLoc, 10, 0.4, 0.35, 0.4, 0.1);
+                case QUAT_GUNBAI -> world.spawnParticle(Particle.FLAME, hitLoc, 8, 0.35, 0.35, 0.35, 0.05);
+                case LUOI_HAI_HIDAN -> world.spawnParticle(Particle.SWEEP_ATTACK, hitLoc, 1, 0.2, 0.2, 0.2, 0);
+                case GAY_LUC_DAO -> world.spawnParticle(Particle.END_ROD, hitLoc, 6, 0.35, 0.35, 0.35, 0.06);
+            }
+            return;
+        }
+        int mode = factory.getSwordMode(hand);
         switch (mode) {
             case 0 -> {
                 spawnDust(hitLoc, Color.fromRGB(255, 230, 50), 1.35f);
@@ -131,6 +164,107 @@ public final class SkillManager implements Listener {
         }
     }
 
+    /**
+     * Native Trident throw for Kunai Phi Lôi Thần: golden lightning trail + vanishes on impact.
+     */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onKunaiThrow(ProjectileLaunchEvent event) {
+        if (!(event.getEntity() instanceof Trident trident)) {
+            return;
+        }
+        if (!(trident.getShooter() instanceof Player shooter)) {
+            return;
+        }
+        ItemStack thrown = trident.getItemStack();
+        if (factory.getNarutoWeapon(thrown) != NarutoWeaponType.KUNAI_PHI_LOI_THAN) {
+            return;
+        }
+        trident.setPickupStatus(AbstractArrow.PickupStatus.DISALLOWED);
+        trident.getPersistentDataContainer().set(keyThrownKunai, PersistentDataType.BYTE, (byte) 1);
+        if (shooter.isSneaking()) {
+            trident.getPersistentDataContainer().set(keyKunaiBlink, PersistentDataType.BYTE, (byte) 1);
+        }
+
+        World world = trident.getWorld();
+        world.playSound(trident.getLocation(), Sound.ENTITY_LIGHTNING_BOLT_IMPACT, 0.5f, 1.85f);
+
+        // Golden lightning trail + 5-second safety auto-remove if thrown into void/sky
+        new BukkitRunnable() {
+            int ticks = 0;
+
+            @Override
+            public void run() {
+                if (!trident.isValid() || trident.isDead() || trident.isOnGround() || trident.isInBlock() || ticks >= 100) {
+                    if (trident.isValid() && !trident.isDead()) {
+                        trident.remove();
+                    }
+                    cancel();
+                    return;
+                }
+                Location loc = trident.getLocation();
+                spawnDust(loc, Color.fromRGB(255, 230, 55), 1.3f);
+                world.spawnParticle(Particle.ELECTRIC_SPARK, loc, 3, 0.12, 0.12, 0.12, 0.04);
+                ticks++;
+            }
+        }.runTaskTimer(plugin, 1L, 1L);
+    }
+
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onKunaiHit(ProjectileHitEvent event) {
+        if (!(event.getEntity() instanceof Trident trident)) {
+            return;
+        }
+        if (!trident.getPersistentDataContainer().has(keyThrownKunai, PersistentDataType.BYTE)) {
+            return;
+        }
+        Location impact = trident.getLocation().clone();
+        World world = impact.getWorld();
+
+        // Golden lightning burst on impact
+        spawnHorizontalRing(impact.clone().add(0, 0.25, 0), 2.2, 16, Color.fromRGB(255, 230, 55), 1.5f);
+        world.spawnParticle(Particle.ELECTRIC_SPARK, impact, 16, 0.65, 0.5, 0.65, 0.12);
+        world.playSound(impact, Sound.ENTITY_LIGHTNING_BOLT_IMPACT, 0.7f, 1.65f);
+
+        if (trident.getShooter() instanceof Player shooter && shooter.isOnline() && !shooter.isDead()
+                && shooter.getWorld().equals(world) && canCastHere(shooter)) {
+            Entity directHit = event.getHitEntity();
+            if (directHit != null) {
+                plugin.getKillListener().markKunaiHit(directHit.getUniqueId());
+            }
+            double kunaiDmg = plugin.getConfig().getDouble("skills.kunai-throw-damage", 18.0);
+            for (Entity e : world.getNearbyEntities(impact, 2.6, 2.6, 2.6)) {
+                if (e.equals(directHit)) {
+                    continue; // Native Trident projectile already applies direct hit damage
+                }
+                if (isValidTarget(shooter, e)) {
+                    plugin.getKillListener().markKunaiHit(e.getUniqueId());
+                    ((LivingEntity) e).damage(kunaiDmg, shooter);
+                }
+            }
+            // Sneak + Throw: Phi Lôi Dịch Chuyển to safe same-world landing spot!
+            if (trident.getPersistentDataContainer().has(keyKunaiBlink, PersistentDataType.BYTE)
+                    && !plugin.getHookManager().isBlockedByClaim(shooter, impact)) {
+                Location tp = impact.clone();
+                tp.setYaw(shooter.getLocation().getYaw());
+                tp.setPitch(shooter.getLocation().getPitch());
+                if (isChunkReady(tp) && tp.getY() > world.getMinHeight() + 1) {
+                    Block feet = tp.getBlock();
+                    Block head = tp.clone().add(0, 1, 0).getBlock();
+                    if (!feet.getType().isSolid() && !feet.isLiquid()
+                            && feet.getType() != Material.FIRE && feet.getType() != Material.SOUL_FIRE
+                            && !head.getType().isSolid() && !head.isLiquid()) {
+                        shooter.teleport(tp);
+                        world.playSound(tp, Sound.ENTITY_ENDERMAN_TELEPORT, 0.9f, 1.55f);
+                        shooter.sendActionBar(TextUtil.color("&e⚡ &lPhi Lôi Dịch Chuyển!"));
+                    }
+                }
+            }
+        }
+
+        // Kunai vanishes cleanly after hitting target or ground
+        trident.remove();
+    }
+
     @EventHandler(priority = EventPriority.HIGH)
     public void onInteract(PlayerInteractEvent event) {
         if (event.getHand() != EquipmentSlot.HAND) {
@@ -145,7 +279,7 @@ public final class SkillManager implements Listener {
         // Do not fire skills when right-clicking interactive blocks (chests, doors, crafting tables, buttons, etc.)
         if (action == Action.RIGHT_CLICK_BLOCK && !player.isSneaking()) {
             Block clicked = event.getClickedBlock();
-            if (clicked != null && clicked.getType().isInteractable()) {
+            if (isInteractiveBlock(clicked)) {
                 return;
             }
         }
@@ -164,10 +298,26 @@ public final class SkillManager implements Listener {
                 return;
             }
             int mode = factory.getSwordMode(hand);
-            if (!checkCooldown(player, "sword", plugin.getConfig().getInt("skills.sword-cooldown", 8))) {
+            if (!checkCooldown(player, "sword", plugin.getConfig().getInt("skills.sword-cooldown", 6))) {
                 return;
             }
             castInfinitySword(player, mode);
+            return;
+        }
+
+        // 1b. 6 Naruto Weapons (Kunai uses native Trident throw -> handled by ProjectileLaunch/Hit)
+        NarutoWeaponType narutoWeapon = factory.getNarutoWeapon(hand);
+        if (narutoWeapon != null) {
+            if (narutoWeapon == NarutoWeaponType.KUNAI_PHI_LOI_THAN) {
+                return;
+            }
+            if (!canCastHere(player)) {
+                return;
+            }
+            int cd = plugin.getConfig().getInt("skills.naruto-weapon-cooldown", 6);
+            if (checkCooldown(player, "nw_" + narutoWeapon.getId(), cd)) {
+                castNarutoWeaponSkill(player, narutoWeapon, player.isSneaking());
+            }
             return;
         }
 
@@ -231,6 +381,26 @@ public final class SkillManager implements Listener {
                     castButlerKnives(player);
                 }
             }
+        } else if (set == AnimeSetType.NARUTO_KURAMA) {
+            if (sneaking) {
+                if (checkCooldown(player, "naruto_kurama", plugin.getConfig().getInt("skills.naruto-kurama-cooldown", 20))) {
+                    castKuramaMode(player);
+                }
+            } else {
+                if (checkCooldown(player, "naruto_rasengan", plugin.getConfig().getInt("skills.naruto-rasengan-cooldown", 12))) {
+                    castRasengan(player);
+                }
+            }
+        } else if (set == AnimeSetType.AKATSUKI) {
+            if (sneaking) {
+                if (checkCooldown(player, "akatsuki_amaterasu", plugin.getConfig().getInt("skills.akatsuki-amaterasu-cooldown", 18))) {
+                    castAmaterasu(player);
+                }
+            } else {
+                if (checkCooldown(player, "akatsuki_push", plugin.getConfig().getInt("skills.akatsuki-push-cooldown", 14))) {
+                    castShinraTensei(player);
+                }
+            }
         }
     }
 
@@ -241,7 +411,7 @@ public final class SkillManager implements Listener {
      * singularity orb trailing double-helix energy and 3D sonic rings.
      */
     private void castHollowPurple(Player caster) {
-        double damage = plugin.getConfig().getDouble("skills.gojo-purple-damage", 24.0);
+        double damage = plugin.getConfig().getDouble("skills.gojo-purple-damage", 34.0);
         caster.sendActionBar(TextUtil.color("&5✦ Đang tụ lực &bThương &7+ &cHách &7→ &d&lHư Thức: Tử&5..."));
         caster.getWorld().playSound(caster.getLocation(), Sound.BLOCK_BEACON_ACTIVATE, 1.0f, 1.55f);
 
@@ -305,16 +475,21 @@ public final class SkillManager implements Listener {
                 }
 
                 // Phase 3: Singularity flight (24 ticks)
+                World orbWorld = orbLoc.getWorld();
+                if (orbWorld == null || !caster.getWorld().equals(orbWorld)) {
+                    cancel();
+                    return;
+                }
                 orbLoc.add(unitDir.clone().multiply(1.3));
                 int flightTick = step - 14;
-                if (orbLoc.getBlock().getType().isSolid() || flightTick > 24) {
+                if (!isChunkReady(orbLoc) || orbLoc.getBlock().getType().isSolid() || flightTick > 24) {
                     // Grand violet implosion burst
-                    world.spawnParticle(Particle.EXPLOSION, orbLoc, 2, 0.4, 0.4, 0.4, 0);
-                    world.spawnParticle(Particle.WITCH, orbLoc, 24, 1.1, 1.1, 1.1, 0.15);
-                    world.spawnParticle(Particle.END_ROD, orbLoc, 16, 0.7, 0.7, 0.7, 0.18);
+                    orbWorld.spawnParticle(Particle.EXPLOSION, orbLoc, 2, 0.4, 0.4, 0.4, 0);
+                    orbWorld.spawnParticle(Particle.WITCH, orbLoc, 24, 1.1, 1.1, 1.1, 0.15);
+                    orbWorld.spawnParticle(Particle.END_ROD, orbLoc, 16, 0.7, 0.7, 0.7, 0.18);
                     spawnRing3D(orbLoc, right, up, 2.8, 22, Color.fromRGB(168, 30, 255), 1.9f);
                     spawnHorizontalRing(orbLoc, 2.6, 20, Color.fromRGB(240, 195, 255), 1.5f);
-                    world.playSound(orbLoc, Sound.ENTITY_GENERIC_EXPLODE, 0.9f, 0.85f);
+                    orbWorld.playSound(orbLoc, Sound.ENTITY_GENERIC_EXPLODE, 0.9f, 0.85f);
                     cancel();
                     return;
                 }
@@ -371,7 +546,7 @@ public final class SkillManager implements Listener {
 
             @Override
             public void run() {
-                if (pulse >= maxPulses || !caster.isOnline()) {
+                if (pulse >= maxPulses || !caster.isOnline() || caster.isDead() || !caster.getWorld().equals(world)) {
                     world.playSound(center, Sound.BLOCK_BEACON_DEACTIVATE, 0.8f, 1.1f);
                     cancel();
                     return;
@@ -428,7 +603,7 @@ public final class SkillManager implements Listener {
      * cloud bursts, and golden-crimson core blast.
      */
     private void castSeriousPunch(Player caster) {
-        double damage = plugin.getConfig().getDouble("skills.saitama-punch-damage", 26.0);
+        double damage = plugin.getConfig().getDouble("skills.saitama-punch-damage", 38.0);
         Location origin = caster.getEyeLocation().clone();
         Vector unitDir = safeNormalize(origin.getDirection(), new Vector(0, 0, 1));
         Vector right = rightAxis(unitDir);
@@ -445,7 +620,7 @@ public final class SkillManager implements Listener {
 
             @Override
             public void run() {
-                if (wave >= 8) {
+                if (!caster.isOnline() || caster.isDead() || !caster.getWorld().equals(world) || wave >= 8) {
                     cancel();
                     return;
                 }
@@ -481,7 +656,7 @@ public final class SkillManager implements Listener {
      * with mini shock rings, SWEEP_ATTACK, and fiery impact sparks.
      */
     private void castNormalPunches(Player caster) {
-        double dmgPerHit = plugin.getConfig().getDouble("skills.saitama-barrage-damage-per-hit", 6.5);
+        double dmgPerHit = plugin.getConfig().getDouble("skills.saitama-barrage-damage-per-hit", 9.0);
         caster.sendActionBar(TextUtil.color("&e✦ &6&lLiên Hoàn Đấm Thường&e!"));
 
         new BukkitRunnable() {
@@ -518,7 +693,7 @@ public final class SkillManager implements Listener {
                     for (Entity e : world.getNearbyEntities(hitCenter, 2.7, 2.3, 2.7)) {
                         if (isValidTarget(caster, e)) {
                             LivingEntity target = (LivingEntity) e;
-                            target.setNoDamageTicks(0);
+                            if (!plugin.getBossManager().isBoss(target)) { target.setNoDamageTicks(0); }
                             target.damage(dmgPerHit, caster);
                         }
                     }
@@ -535,7 +710,7 @@ public final class SkillManager implements Listener {
      * and electric sparks, bursting into a shockwave ring on impact.
      */
     private void castDirectShot(Player caster, boolean bastardMunchen) {
-        double damage = plugin.getConfig().getDouble("skills.bluelock-shot-damage", 20.0);
+        double damage = plugin.getConfig().getDouble("skills.bluelock-shot-damage", 30.0);
         Color primary = bastardMunchen ? Color.fromRGB(235, 45, 45) : Color.fromRGB(0, 215, 255);
         Color secondary = bastardMunchen ? Color.fromRGB(255, 205, 45) : Color.fromRGB(25, 110, 235);
         World world = caster.getWorld();
@@ -558,8 +733,12 @@ public final class SkillManager implements Listener {
 
             @Override
             public void run() {
+                if (!caster.isOnline() || caster.isDead() || !caster.getWorld().equals(world)) {
+                    cancel();
+                    return;
+                }
                 loc.add(stepVec);
-                if (loc.getBlock().getType().isSolid() || step > 20) {
+                if (!isChunkReady(loc) || loc.getBlock().getType().isSolid() || step > 20) {
                     spawnRing3D(loc, right, up, 2.0, 16, primary, 1.5f);
                     world.spawnParticle(Particle.ELECTRIC_SPARK, loc, 10, 0.5, 0.5, 0.5, 0.12);
                     cancel();
@@ -631,7 +810,7 @@ public final class SkillManager implements Listener {
 
             @Override
             public void run() {
-                if (step >= 10 || !caster.isOnline()) {
+                if (step >= 10 || !caster.isOnline() || caster.isDead() || !caster.getWorld().equals(world)) {
                     cancel();
                     return;
                 }
@@ -656,7 +835,7 @@ public final class SkillManager implements Listener {
      * and crisp SWEEP_ATTACK bursts on impact.
      */
     private void castButlerKnives(Player caster) {
-        double damage = plugin.getConfig().getDouble("skills.butler-knives-damage", 14.0);
+        double damage = plugin.getConfig().getDouble("skills.butler-knives-damage", 22.0);
         World world = caster.getWorld();
         caster.sendActionBar(TextUtil.color("&6✦ Phóng &f&l3 Dao Bạc&6!"));
         world.playSound(caster.getLocation(), Sound.ENTITY_ARROW_SHOOT, 1.0f, 1.6f);
@@ -672,8 +851,12 @@ public final class SkillManager implements Listener {
 
                 @Override
                 public void run() {
+                    if (!caster.isOnline() || caster.isDead() || !caster.getWorld().equals(world)) {
+                        cancel();
+                        return;
+                    }
                     loc.add(dir);
-                    if (loc.getBlock().getType().isSolid() || step > 16) {
+                    if (!isChunkReady(loc) || loc.getBlock().getType().isSolid() || step > 16) {
                         world.spawnParticle(Particle.CRIT, loc, 6, 0.2, 0.2, 0.2, 0.1);
                         cancel();
                         return;
@@ -726,7 +909,7 @@ public final class SkillManager implements Listener {
 
             @Override
             public void run() {
-                if (frame >= 10) {
+                if (frame >= 10 || !isChunkReady(center)) {
                     cancel();
                     return;
                 }
@@ -759,7 +942,7 @@ public final class SkillManager implements Listener {
     // ==================== KIẾM VÀNG VÔ HẠN THÀNH (4 MODES) ====================
 
     private void castInfinitySword(Player caster, int mode) {
-        double baseDmg = plugin.getConfig().getDouble("skills.sword-base-damage", 22.0);
+        double baseDmg = plugin.getConfig().getDouble("skills.sword-base-damage", 34.0);
         World world = caster.getWorld();
 
         switch (mode) {
@@ -781,6 +964,10 @@ public final class SkillManager implements Listener {
 
                     @Override
                     public void run() {
+                        if (!caster.isOnline() || caster.isDead() || !caster.getWorld().equals(world)) {
+                            cancel();
+                            return;
+                        }
                         if (seg >= 6) {
                             Location endPt = start.clone().add(stepDir.clone().multiply(9.5));
                             spawnHorizontalRing(endPt, 2.5, 18, Color.fromRGB(255, 235, 65), 1.6f);
@@ -828,7 +1015,7 @@ public final class SkillManager implements Listener {
 
                     @Override
                     public void run() {
-                        if (frame >= 10) {
+                        if (!caster.isOnline() || caster.isDead() || !caster.getWorld().equals(world) || frame >= 10) {
                             cancel();
                             return;
                         }
@@ -885,7 +1072,7 @@ public final class SkillManager implements Listener {
 
                     @Override
                     public void run() {
-                        if (wave >= 9) {
+                        if (!caster.isOnline() || caster.isDead() || !caster.getWorld().equals(world) || wave >= 9) {
                             cancel();
                             return;
                         }
@@ -940,7 +1127,7 @@ public final class SkillManager implements Listener {
 
                     @Override
                     public void run() {
-                        if (frame >= 10) {
+                        if (!caster.isOnline() || caster.isDead() || !caster.getWorld().equals(world) || frame >= 10) {
                             cancel();
                             return;
                         }
@@ -981,6 +1168,474 @@ public final class SkillManager implements Listener {
                 }.runTaskTimer(plugin, 0L, 2L);
             }
         }
+    }
+
+    // ==================== NARUTO ARMOR SKILLS ====================
+
+    private void castRasengan(Player caster) {
+        double damage = plugin.getConfig().getDouble("skills.naruto-rasengan-damage", 34.0);
+        World world = caster.getWorld();
+        caster.sendActionBar(TextUtil.color("&b✦ &lLoa Toàn Hoàn&b!"));
+        world.playSound(caster.getLocation(), Sound.ENTITY_WIND_CHARGE_THROW, 1.0f, 1.4f);
+        world.playSound(caster.getLocation(), Sound.BLOCK_BEACON_AMBIENT, 0.9f, 1.6f);
+
+        Vector unitDir = safeNormalize(caster.getLocation().getDirection(), new Vector(0, 0, 1));
+        Vector right = rightAxis(unitDir);
+        Vector up = upAxis(unitDir, right);
+        Location loc = caster.getEyeLocation().add(unitDir.clone().multiply(1.4));
+        Vector stepVec = unitDir.clone().multiply(1.35);
+
+        new BukkitRunnable() {
+            int step = 0;
+
+            @Override
+            public void run() {
+                if (!caster.isOnline() || caster.isDead() || !caster.getWorld().equals(world)) {
+                    cancel();
+                    return;
+                }
+                loc.add(stepVec);
+                if (!isChunkReady(loc) || loc.getBlock().getType().isSolid() || step > 20) {
+                    spawnRing3D(loc, right, up, 2.2, 18, Color.fromRGB(0, 210, 255), 1.6f);
+                    world.spawnParticle(Particle.CLOUD, loc, 10, 0.6, 0.6, 0.6, 0.12);
+                    cancel();
+                    return;
+                }
+                // Spinning cyan-white chakra core + swirling wind shell
+                spawnDust(loc, Color.fromRGB(220, 250, 255), 2.0f);
+                for (int i = 0; i < 6; i++) {
+                    double a = step * 0.9 + i * (Math.PI / 3.0);
+                    Vector off = right.clone().multiply(Math.cos(a) * 0.75).add(up.clone().multiply(Math.sin(a) * 0.75));
+                    spawnDust(loc.clone().add(off), (i % 2 == 0) ? Color.fromRGB(0, 200, 255) : Color.fromRGB(120, 235, 255), 1.35f);
+                }
+                world.spawnParticle(Particle.CLOUD, loc, 2, 0.25, 0.25, 0.25, 0.04);
+
+                for (Entity e : world.getNearbyEntities(loc, 2.1, 2.1, 2.1)) {
+                    if (isValidTarget(caster, e)) {
+                        LivingEntity target = (LivingEntity) e;
+                        target.damage(damage, caster);
+                        target.setVelocity(unitDir.clone().multiply(1.35).setY(0.42));
+                        world.spawnParticle(Particle.EXPLOSION, loc, 1, 0, 0, 0, 0);
+                        spawnRing3D(loc, right, up, 2.6, 20, Color.fromRGB(0, 215, 255), 1.8f);
+                        world.playSound(loc, Sound.ENTITY_GENERIC_EXPLODE, 0.9f, 1.3f);
+                        cancel();
+                        return;
+                    }
+                }
+                step++;
+            }
+        }.runTaskTimer(plugin, 0L, 1L);
+    }
+
+    private void castKuramaMode(Player caster) {
+        World world = caster.getWorld();
+        Location center = caster.getLocation().clone();
+        caster.sendActionBar(TextUtil.color("&6✦ Đã kích hoạt &e&lBộc Phát Cửu Vĩ &7(8 giây)!"));
+        world.playSound(center, Sound.ENTITY_ENDER_DRAGON_GROWL, 0.8f, 1.35f);
+        world.playSound(center, Sound.ITEM_FIRECHARGE_USE, 1.0f, 0.85f);
+
+        caster.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 160, 1, true, false));
+        caster.addPotionEffect(new PotionEffect(PotionEffectType.STRENGTH, 160, 1, true, false));
+        caster.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 160, 0, true, false));
+
+        new BukkitRunnable() {
+            int frame = 0;
+
+            @Override
+            public void run() {
+                if (frame >= 10 || !caster.isOnline() || caster.isDead() || !caster.getWorld().equals(world)) {
+                    cancel();
+                    return;
+                }
+                Location base = caster.getLocation().add(0, 0.2 + frame * 0.2, 0);
+                double r = 1.4 + frame * 0.45;
+                spawnHorizontalRing(base, r, 18, (frame % 2 == 0) ? Color.fromRGB(255, 140, 0) : Color.fromRGB(255, 220, 60), 1.55f);
+                world.spawnParticle(Particle.FLAME, base, 8, r * 0.4, 0.3, r * 0.4, 0.04);
+                frame++;
+            }
+        }.runTaskTimer(plugin, 0L, 1L);
+    }
+
+    private void castShinraTensei(Player caster) {
+        double damage = plugin.getConfig().getDouble("skills.akatsuki-push-damage", 32.0);
+        Location center = caster.getLocation().add(0, 1.0, 0);
+        World world = center.getWorld();
+        caster.sendActionBar(TextUtil.color("&4✦ &f&lThần La Thiên Chinh&4!"));
+        world.playSound(center, Sound.ENTITY_WARDEN_SONIC_BOOM, 1.0f, 0.85f);
+        world.playSound(center, Sound.ENTITY_GENERIC_EXPLODE, 0.9f, 0.7f);
+
+        for (Entity e : world.getNearbyEntities(center, 8.0, 4.5, 8.0)) {
+            if (isValidTarget(caster, e)) {
+                LivingEntity target = (LivingEntity) e;
+                Vector push = safeNormalize(target.getLocation().toVector().subtract(center.toVector()), new Vector(0, 0.5, 0)).multiply(1.65).setY(0.55);
+                target.setVelocity(push);
+                target.damage(damage, caster);
+            }
+        }
+
+        new BukkitRunnable() {
+            int wave = 0;
+
+            @Override
+            public void run() {
+                if (!caster.isOnline() || caster.isDead() || !caster.getWorld().equals(world) || wave >= 8) {
+                    cancel();
+                    return;
+                }
+                double r = 1.2 + wave * 0.95;
+                spawnHorizontalRing(center.clone().add(0, -0.4, 0), r, 24, Color.fromRGB(245, 245, 255), 1.55f);
+                spawnHorizontalRing(center.clone().add(0, 0.4, 0), r * 0.85, 18, Color.fromRGB(215, 20, 35), 1.4f);
+                world.spawnParticle(Particle.CLOUD, center, 8, r * 0.4, 0.35, r * 0.4, 0.12);
+                wave++;
+            }
+        }.runTaskTimer(plugin, 0L, 1L);
+    }
+
+    private void castAmaterasu(Player caster) {
+        double dmgPerTick = plugin.getConfig().getDouble("skills.akatsuki-amaterasu-damage-per-tick", 7.5);
+        Vector dir = safeNormalize(caster.getLocation().getDirection(), new Vector(0, 0, 1));
+        Location targetArea = caster.getLocation().add(dir.multiply(5.5));
+        World world = targetArea.getWorld();
+        caster.sendActionBar(TextUtil.color("&5✦ &8&lHắc Hỏa Thiên Chiếu&5!"));
+        world.playSound(targetArea, Sound.ENTITY_BLAZE_SHOOT, 1.0f, 0.55f);
+
+        new BukkitRunnable() {
+            int pulse = 0;
+
+            @Override
+            public void run() {
+                if (!caster.isOnline() || caster.isDead() || !caster.getWorld().equals(world) || pulse >= 8) {
+                    cancel();
+                    return;
+                }
+                for (int i = 0; i < 16; i++) {
+                    double a = pulse * 0.4 + i * (Math.PI / 8.0);
+                    double r = 3.2 - (pulse % 2) * 0.4;
+                    Location pt = targetArea.clone().add(Math.cos(a) * r, 0.25 + (i % 3) * 0.4, Math.sin(a) * r);
+                    spawnDust(pt, (i % 2 == 0) ? Color.fromRGB(22, 5, 32) : Color.fromRGB(145, 15, 195), 1.6f);
+                }
+                world.spawnParticle(Particle.SOUL_FIRE_FLAME, targetArea.clone().add(0, 0.8, 0), 8, 1.8, 0.6, 1.8, 0.03);
+                world.spawnParticle(Particle.SMOKE, targetArea.clone().add(0, 1.0, 0), 10, 1.8, 0.8, 1.8, 0.04);
+
+                for (Entity e : world.getNearbyEntities(targetArea, 3.8, 3.0, 3.8)) {
+                    if (isValidTarget(caster, e)) {
+                        LivingEntity target = (LivingEntity) e;
+                        if (!plugin.getBossManager().isBoss(target)) { target.setNoDamageTicks(0); }
+                        target.damage(dmgPerTick, caster);
+                        target.setFireTicks(60);
+                    }
+                }
+                pulse++;
+            }
+        }.runTaskTimer(plugin, 0L, 10L);
+    }
+
+    // ==================== 6 NARUTO WEAPON SKILLS ====================
+
+    private void castNarutoWeaponSkill(Player caster, NarutoWeaponType weapon, boolean sneaking) {
+        double baseDmg = plugin.getConfig().getDouble("skills.naruto-weapon-base-damage", 32.0);
+        World world = caster.getWorld();
+        Vector dir = safeNormalize(caster.getLocation().getDirection(), new Vector(0, 0, 1));
+        Vector right = rightAxis(dir);
+        Vector up = upAxis(dir, right);
+
+        switch (weapon) {
+            case KUNAI_PHI_LOI_THAN -> {
+                // Handled via native Trident throw (onKunaiThrow / onKunaiHit)
+            }
+            case KIEM_KUSANAGI -> {
+                if (!sneaking) {
+                    // Thiên Điểu Trảm: Piercing 12-block cyan Chidori lightning lance
+                    caster.sendActionBar(TextUtil.color("&b⚡ &lThiên Điểu Trảm&b!"));
+                    Location origin = caster.getEyeLocation();
+                    world.playSound(origin, Sound.ENTITY_LIGHTNING_BOLT_THUNDER, 0.85f, 1.75f);
+                    Set<UUID> hit = new HashSet<>();
+                    for (double d = 1.0; d <= 12.0; d += 0.7) {
+                        Location pt = origin.clone().add(dir.clone().multiply(d));
+                        spawnDust(pt, Color.fromRGB(0, 225, 255), 1.65f);
+                        spawnDust(pt.clone().add(right.clone().multiply(Math.sin(d * 2.0) * 0.45)), Color.fromRGB(220, 250, 255), 1.1f);
+                        world.spawnParticle(Particle.ELECTRIC_SPARK, pt, 4, 0.25, 0.25, 0.25, 0.06);
+                        for (Entity e : world.getNearbyEntities(pt, 2.0, 2.0, 2.0)) {
+                            if (isValidTarget(caster, e) && hit.add(e.getUniqueId())) {
+                                ((LivingEntity) e).damage(baseDmg * 1.1, caster);
+                            }
+                        }
+                    }
+                } else {
+                    // Kỳ Lân Giáng Thế: Sky-to-ground Kirin blue-white lightning pillar
+                    caster.sendActionBar(TextUtil.color("&9⚡ &b&lKỳ Lân Giáng Thế&9!"));
+                    Location strike = caster.getLocation().add(dir.clone().multiply(6.0));
+                    world.playSound(strike, Sound.ENTITY_LIGHTNING_BOLT_THUNDER, 1.0f, 0.9f);
+                    world.playSound(strike, Sound.ENTITY_GENERIC_EXPLODE, 0.9f, 1.2f);
+                    for (double y = 0; y <= 14.0; y += 0.7) {
+                        Location p = strike.clone().add(Math.sin(y) * 0.45, y, Math.cos(y) * 0.45);
+                        spawnDust(p, Color.fromRGB(0, 225, 255), 1.9f);
+                        world.spawnParticle(Particle.ELECTRIC_SPARK, p, 5, 0.4, 0.2, 0.4, 0.08);
+                    }
+                    spawnHorizontalRing(strike.clone().add(0, 0.3, 0), 4.2, 24, Color.fromRGB(0, 225, 255), 1.7f);
+                    for (Entity e : world.getNearbyEntities(strike, 4.8, 5.0, 4.8)) {
+                        if (isValidTarget(caster, e)) {
+                            ((LivingEntity) e).damage(baseDmg * 1.2, caster);
+                        }
+                    }
+                }
+            }
+            case DAI_DAO_SAMEHADA -> {
+                if (!sneaking) {
+                    // Thủy Long Hút Linh: Shark-water vortex forward + heal 6 HP (3 tim)
+                    caster.sendActionBar(TextUtil.color("&3🌊 &b&lThủy Long Hút Linh&3!"));
+                    world.playSound(caster.getLocation(), Sound.ITEM_TRIDENT_RIPTIDE_3, 0.9f, 1.0f);
+                    AttributeInstance maxHp = caster.getAttribute(Attribute.MAX_HEALTH);
+                    double cap = maxHp != null ? maxHp.getValue() : 20.0;
+                    caster.setHealth(Math.min(cap, caster.getHealth() + 6.0));
+                    Location origin = caster.getEyeLocation();
+                    Set<UUID> hit = new HashSet<>();
+                    new BukkitRunnable() {
+                        int step = 0;
+                        @Override
+                        public void run() {
+                            if (step >= 9 || !caster.isOnline() || caster.isDead() || !caster.getWorld().equals(world)) {
+                                cancel();
+                                return;
+                            }
+                            Location pt = origin.clone().add(dir.clone().multiply(1.4 + step * 1.05));
+                            if (!isChunkReady(pt)) {
+                                cancel();
+                                return;
+                            }
+                            spawnRing3D(pt, right, up, 1.1 + step * 0.14, 12, (step % 2 == 0) ? Color.fromRGB(25, 118, 210) : Color.fromRGB(90, 215, 255), 1.5f);
+                            world.spawnParticle(Particle.SPLASH, pt, 10, 0.6, 0.6, 0.6, 0.1);
+                            for (Entity e : world.getNearbyEntities(pt, 2.4, 2.2, 2.4)) {
+                                if (isValidTarget(caster, e) && hit.add(e.getUniqueId())) {
+                                    ((LivingEntity) e).damage(baseDmg * 1.05, caster);
+                                }
+                            }
+                            step++;
+                        }
+                    }.runTaskTimer(plugin, 0L, 1L);
+                } else {
+                    // Thủy Ngục Trói Buộc: Swirling 3D water dome trapping nearby enemies
+                    caster.sendActionBar(TextUtil.color("&9🌊 &3&lThủy Ngục Trói Buộc&9!"));
+                    Location center = caster.getLocation().clone();
+                    world.playSound(center, Sound.BLOCK_CONDUIT_ACTIVATE, 1.0f, 0.95f);
+                    for (int h = 0; h <= 3; h++) {
+                        spawnHorizontalRing(center.clone().add(0, 0.3 + h * 0.9, 0), 5.5 - h * 0.6, 20, Color.fromRGB(35, 165, 245), 1.45f);
+                    }
+                    world.spawnParticle(Particle.SPLASH, center.clone().add(0, 1.5, 0), 25, 2.8, 1.2, 2.8, 0.12);
+                    for (Entity e : world.getNearbyEntities(center, 6.0, 4.0, 6.0)) {
+                        if (isValidTarget(caster, e)) {
+                            LivingEntity target = (LivingEntity) e;
+                            target.damage(baseDmg * 0.85, caster);
+                            target.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 80, 3, true, false));
+                            target.addPotionEffect(new PotionEffect(PotionEffectType.WEAKNESS, 80, 1, true, false));
+                        }
+                    }
+                }
+            }
+            case QUAT_GUNBAI -> {
+                if (!sneaking) {
+                    // Phản Chấn Phong Bạo: Massive crimson-white wind fan knocking enemies skyward
+                    caster.sendActionBar(TextUtil.color("&f🌪 &c&lPhản Chấn Phong Bạo&f!"));
+                    Location origin = caster.getLocation().add(0, 1.1, 0);
+                    world.playSound(origin, Sound.ENTITY_ENDER_DRAGON_FLAP, 1.0f, 0.85f);
+                    Set<UUID> hit = new HashSet<>();
+                    for (double d = 1.5; d <= 9.0; d += 1.2) {
+                        Location pt = origin.clone().add(dir.clone().multiply(d));
+                        spawnRing3D(pt, right, up, 1.0 + d * 0.25, 14, Color.fromRGB(245, 245, 255), 1.5f);
+                        world.spawnParticle(Particle.CLOUD, pt, 6, 0.6, 0.5, 0.6, 0.12);
+                        for (Entity e : world.getNearbyEntities(pt, 2.6, 2.4, 2.6)) {
+                            if (isValidTarget(caster, e) && hit.add(e.getUniqueId())) {
+                                LivingEntity target = (LivingEntity) e;
+                                target.damage(baseDmg, caster);
+                                target.setVelocity(dir.clone().multiply(1.4).setY(0.75));
+                            }
+                        }
+                    }
+                } else {
+                    // Hỏa Long Diệt Thế: Roaring wide-cone Uchiha fire dragon wave
+                    caster.sendActionBar(TextUtil.color("&c🔥 &6&lHỏa Long Diệt Thế&c!"));
+                    Location origin = caster.getEyeLocation();
+                    world.playSound(origin, Sound.ENTITY_BLAZE_SHOOT, 1.0f, 0.65f);
+                    Set<UUID> hit = new HashSet<>();
+                    new BukkitRunnable() {
+                        int step = 0;
+                        @Override
+                        public void run() {
+                            if (step >= 8 || !caster.isOnline() || caster.isDead() || !caster.getWorld().equals(world)) {
+                                cancel();
+                                return;
+                            }
+                            Location pt = origin.clone().add(dir.clone().multiply(1.5 + step * 1.15));
+                            if (!isChunkReady(pt)) {
+                                cancel();
+                                return;
+                            }
+                            double r = 0.9 + step * 0.3;
+                            spawnRing3D(pt, right, up, r, 14, (step % 2 == 0) ? Color.fromRGB(255, 65, 15) : Color.fromRGB(255, 185, 35), 1.6f);
+                            world.spawnParticle(Particle.FLAME, pt, 10, r * 0.45, r * 0.45, r * 0.45, 0.05);
+                            for (Entity e : world.getNearbyEntities(pt, r + 0.7, r + 0.7, r + 0.7)) {
+                                if (isValidTarget(caster, e) && hit.add(e.getUniqueId())) {
+                                    LivingEntity target = (LivingEntity) e;
+                                    target.damage(baseDmg * 1.1, caster);
+                                    target.setFireTicks(100);
+                                }
+                            }
+                            step++;
+                        }
+                    }.runTaskTimer(plugin, 0L, 1L);
+                }
+            }
+            case LUOI_HAI_HIDAN -> {
+                if (!sneaking) {
+                    // Huyết Trảm Xích Sắt: Crimson crescent slash pulling targets in
+                    caster.sendActionBar(TextUtil.color("&4🩸 &c&lHuyết Trảm Xích Sắt&4!"));
+                    Location origin = caster.getLocation().add(0, 1.2, 0);
+                    world.playSound(origin, Sound.ENTITY_PLAYER_ATTACK_SWEEP, 1.0f, 0.7f);
+                    Set<UUID> hit = new HashSet<>();
+                    for (double d = 1.5; d <= 8.5; d += 1.0) {
+                        Location pt = origin.clone().add(dir.clone().multiply(d));
+                        for (double w = -1.6; w <= 1.6; w += 0.4) {
+                            spawnDust(pt.clone().add(right.clone().multiply(w)), Color.fromRGB(205, 15, 30), 1.55f);
+                        }
+                        world.spawnParticle(Particle.SWEEP_ATTACK, pt, 1, 0.3, 0.2, 0.3, 0);
+                        for (Entity e : world.getNearbyEntities(pt, 2.3, 2.0, 2.3)) {
+                            if (isValidTarget(caster, e) && hit.add(e.getUniqueId())) {
+                                LivingEntity target = (LivingEntity) e;
+                                target.damage(baseDmg, caster);
+                                Vector pull = safeNormalize(origin.toVector().subtract(target.getLocation().toVector()), new Vector(0, 0.2, 0)).multiply(1.1);
+                                target.setVelocity(pull);
+                            }
+                        }
+                    }
+                } else {
+                    // Huyết Ấn Tà Thần: Glowing crimson ritual circle dealing damage & healing caster
+                    caster.sendActionBar(TextUtil.color("&4✦ &c&lHuyết Ấn Tà Thần&4!"));
+                    Location center = caster.getLocation().clone();
+                    world.playSound(center, Sound.ENTITY_WITHER_SPAWN, 0.55f, 1.4f);
+                    spawnHorizontalRing(center.clone().add(0, 0.22, 0), 5.5, 28, Color.fromRGB(195, 12, 28), 1.55f);
+                    // Inscribed crimson triangle inside the circle
+                    for (int tri = 0; tri < 3; tri++) {
+                        double a1 = tri * (Math.PI * 2.0 / 3.0);
+                        double a2 = (tri + 1) * (Math.PI * 2.0 / 3.0);
+                        for (int s = 0; s <= 6; s++) {
+                            double t = s / 6.0;
+                            double x = Math.cos(a1) * 5.2 + (Math.cos(a2) * 5.2 - Math.cos(a1) * 5.2) * t;
+                            double z = Math.sin(a1) * 5.2 + (Math.sin(a2) * 5.2 - Math.sin(a1) * 5.2) * t;
+                            spawnDust(center.clone().add(x, 0.25, z), Color.fromRGB(255, 50, 70), 1.3f);
+                        }
+                    }
+                    int hitCount = 0;
+                    for (Entity e : world.getNearbyEntities(center, 5.8, 3.5, 5.8)) {
+                        if (isValidTarget(caster, e)) {
+                            ((LivingEntity) e).damage(baseDmg * 1.05, caster);
+                            hitCount++;
+                        }
+                    }
+                    if (hitCount > 0) {
+                        AttributeInstance maxHp = caster.getAttribute(Attribute.MAX_HEALTH);
+                        double cap = maxHp != null ? maxHp.getValue() : 20.0;
+                        caster.setHealth(Math.min(cap, caster.getHealth() + Math.min(6.0, hitCount * 2.0)));
+                    }
+                }
+            }
+            case GAY_LUC_DAO -> {
+                if (!sneaking) {
+                    // Cầu Đạo Ngọc Xuyên Phá: Pitch-black & gold Truth-Seeking Orb projectile
+                    caster.sendActionBar(TextUtil.color("&6✦ &8&lCầu Đạo Ngọc Xuyên Phá&6!"));
+                    world.playSound(caster.getLocation(), Sound.ENTITY_WARDEN_SONIC_BOOM, 0.85f, 1.45f);
+                    Location loc = caster.getEyeLocation().add(dir.clone().multiply(1.4));
+                    Vector stepVec = dir.clone().multiply(1.45);
+                    new BukkitRunnable() {
+                        int s = 0;
+                        @Override
+                        public void run() {
+                            if (!caster.isOnline() || caster.isDead() || !caster.getWorld().equals(world)) {
+                                cancel();
+                                return;
+                            }
+                            loc.add(stepVec);
+                            if (!isChunkReady(loc) || loc.getBlock().getType().isSolid() || s > 20) {
+                                world.spawnParticle(Particle.EXPLOSION, loc, 1, 0, 0, 0, 0);
+                                spawnRing3D(loc, right, up, 2.4, 18, Color.fromRGB(255, 210, 65), 1.7f);
+                                cancel();
+                                return;
+                            }
+                            spawnDust(loc, Color.fromRGB(18, 18, 24), 2.2f);
+                            spawnRing3D(loc, right, up, 0.85, 8, Color.fromRGB(255, 210, 65), 1.25f);
+                            world.spawnParticle(Particle.END_ROD, loc, 2, 0.25, 0.25, 0.25, 0.03);
+                            for (Entity e : world.getNearbyEntities(loc, 2.2, 2.2, 2.2)) {
+                                if (isValidTarget(caster, e)) {
+                                    LivingEntity target = (LivingEntity) e;
+                                    target.damage(baseDmg * 1.2, caster);
+                                    target.setVelocity(dir.clone().multiply(1.3).setY(0.4));
+                                    world.spawnParticle(Particle.EXPLOSION, loc, 2, 0.3, 0.3, 0.3, 0);
+                                    spawnRing3D(loc, right, up, 2.8, 20, Color.fromRGB(255, 210, 65), 1.8f);
+                                    world.playSound(loc, Sound.ENTITY_GENERIC_EXPLODE, 0.9f, 1.0f);
+                                    cancel();
+                                    return;
+                                }
+                            }
+                            s++;
+                        }
+                    }.runTaskTimer(plugin, 0L, 1L);
+                } else {
+                    // Vòng Đạo Ngọc Hộ Thân: 6 orbiting black-gold orbs damaging nearby enemies for 5s
+                    caster.sendActionBar(TextUtil.color("&6✦ &e&lVòng Đạo Ngọc Hộ Thân &7(5 giây)!"));
+                    world.playSound(caster.getLocation(), Sound.BLOCK_BEACON_ACTIVATE, 1.0f, 1.35f);
+                    new BukkitRunnable() {
+                        int pulse = 0;
+                        @Override
+                        public void run() {
+                            if (pulse >= 25 || !caster.isOnline() || caster.isDead() || !caster.getWorld().equals(world)) {
+                                cancel();
+                                return;
+                            }
+                            Location c = caster.getLocation().add(0, 1.2, 0);
+                            double spin = pulse * 0.35;
+                            for (int i = 0; i < 6; i++) {
+                                double a = spin + i * (Math.PI / 3.0);
+                                Location orb = c.clone().add(Math.cos(a) * 2.6, Math.sin(a * 2.0) * 0.35, Math.sin(a) * 2.6);
+                                spawnDust(orb, Color.fromRGB(18, 18, 24), 1.8f);
+                                spawnDust(orb.clone().add(0, 0.25, 0), Color.fromRGB(255, 210, 65), 1.0f);
+                            }
+                            if (pulse % 5 == 0) {
+                                for (Entity e : world.getNearbyEntities(c, 3.8, 2.5, 3.8)) {
+                                    if (isValidTarget(caster, e)) {
+                                        LivingEntity target = (LivingEntity) e;
+                                        target.damage(baseDmg * 0.4, caster);
+                                        Vector push = safeNormalize(target.getLocation().toVector().subtract(c.toVector()), new Vector(0, 0.3, 0)).multiply(0.65);
+                                        target.setVelocity(push);
+                                    }
+                                }
+                            }
+                            pulse++;
+                        }
+                    }.runTaskTimer(plugin, 0L, 4L);
+                }
+            }
+        }
+    }
+
+    private void playNarutoWeaponDrawVfx(Player player, NarutoWeaponType weapon) {
+        Location eye = player.getEyeLocation();
+        Vector dir = safeNormalize(eye.getDirection(), new Vector(0, 0, 1));
+        Vector right = rightAxis(dir);
+        Vector up = upAxis(dir, right);
+        Location front = player.getLocation().add(0, 1.15, 0).add(dir.clone().multiply(1.15));
+        World world = player.getWorld();
+
+        world.playSound(front, Sound.ITEM_TRIDENT_RETURN, 0.75f, 1.65f);
+        world.playSound(front, Sound.ENTITY_PLAYER_ATTACK_SWEEP, 0.65f, 1.45f);
+
+        for (int i = -4; i <= 4; i++) {
+            double t = i * 0.24;
+            Location pt = front.clone()
+                    .add(right.clone().multiply(t))
+                    .add(up.clone().multiply(t * 0.65 - (t * t) * 0.2));
+            spawnDust(pt, (i % 2 == 0) ? weapon.getPrimaryColor() : weapon.getSecondaryColor(), 1.25f);
+        }
+        world.spawnParticle(Particle.SWEEP_ATTACK, front, 1, 0, 0, 0, 0);
+        world.spawnParticle(Particle.END_ROD, front, 4, 0.35, 0.25, 0.35, 0.04);
     }
 
     private void playSwordDrawVfx(Player player, int mode) {
@@ -1076,7 +1731,7 @@ public final class SkillManager implements Listener {
             if (!plugin.getConfig().getBoolean("general.allow-pvp-skills", true)) {
                 return false;
             }
-            if (!caster.getWorld().getPVP() || other.isInvulnerable()) {
+            if (!caster.getWorld().getPVP() || other.isInvulnerable() || other.getGameMode() == GameMode.CREATIVE || other.getGameMode() == GameMode.SPECTATOR) {
                 return false;
             }
         }
@@ -1094,6 +1749,32 @@ public final class SkillManager implements Listener {
         }
         cooldowns.put(key, now + (seconds * 1000L));
         return true;
+    }
+
+    private static boolean isChunkReady(Location loc) {
+        return loc != null && loc.getWorld() != null
+                && loc.getWorld().isChunkLoaded(loc.getBlockX() >> 4, loc.getBlockZ() >> 4);
+    }
+
+    private static boolean isInteractiveBlock(Block block) {
+        if (block == null) {
+            return false;
+        }
+        if (block.getState() instanceof InventoryHolder) {
+            return true;
+        }
+        Material m = block.getType();
+        if (Tag.DOORS.isTagged(m) || Tag.TRAPDOORS.isTagged(m) || Tag.FENCE_GATES.isTagged(m)
+                || Tag.BUTTONS.isTagged(m) || Tag.BEDS.isTagged(m) || Tag.ANVIL.isTagged(m)) {
+            return true;
+        }
+        return switch (m) {
+            case LEVER, CRAFTING_TABLE, ENCHANTING_TABLE, GRINDSTONE, SMITHING_TABLE,
+                 STONECUTTER, LOOM, CARTOGRAPHY_TABLE, BELL, LECTERN, BEACON,
+                 NOTE_BLOCK, REPEATER, COMPARATOR, ENDER_CHEST, RESPAWN_ANCHOR,
+                 LODESTONE, COMPOSTER, CRAFTER -> true;
+            default -> false;
+        };
     }
 
     public static Vector safeNormalize(Vector v, Vector fallback) {

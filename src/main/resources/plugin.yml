@@ -1,16 +1,17 @@
 name: SoraAnime
 version: ${project.version}
 main: com.soramc.anime.SoraAnimePlugin
-api-version: '1.21'
+api-version: '26.2'
 authors: [SoraMC]
 description: Sự kiện Sora x Anime — Giáp 3D, Nhật Luân Vô Hạn Đao, Raid Boss cực mạnh và 16 Danh Hiệu
 softdepend: [Vault, PlayerPoints, SoraCoin, GriefPrevention, LuckPerms, PlaceholderAPI, DeluxeTags]
 
 commands:
-  soraanime:
+  anime:
     description: Mở cửa hàng và trung tâm sự kiện SoraAnime
-    usage: /soraanime [admin]
-    aliases: [anime, sa]
+    usage: /anime [admin]
+    aliases: [soraanime]
+    permission: soraanime.use
 
 permissions:
   soraanime.use:

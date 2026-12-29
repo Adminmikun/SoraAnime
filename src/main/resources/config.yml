@@ -1,5 +1,5 @@
 # =========================================================
-#  SoraAnime v1.0.0 — Cấu hình sự kiện Sora x Anime
+#  SoraAnime v1.2.2 — Cấu hình sự kiện Sora x Anime
 #  Chuẩn Leaf/Paper 26.2 • Java 25 • Hỗ trợ Java & Bedrock
 # =========================================================
 
@@ -16,6 +16,11 @@ general:
   # Thời gian chờ tối thiểu giữa 2 lần phát thông báo hạ gục toàn máy chủ (giây)
   kill-broadcast-cooldown-seconds: 5
 
+# Bật true khi bạn đã nạp Resource Pack 3D riêng cho 2 bộ Giáp Naruto
+# Khi false: giáp Naruto hiển thị dạng giáp da nhuộm chuẩn màu nhân vật (không bị lỗi ô tím-đen)
+naruto-pack:
+  enabled: false
+
 # Tổng chỉ số cả bộ giáp BẢN MUA (yếu hơn giáp Pass một chút)
 # Bộ 3 món (Blue Lock, Saitama) tự dồn đủ tổng chỉ số này vào Áo/Quần/Giày
 premium-armor-stats:
@@ -24,7 +29,7 @@ premium-armor-stats:
   total-bonus-health: 20.0
   total-knockback-resistance: 0.30
   total-speed-bonus: 0.20
-  protection-level: 5
+  protection-level: 7
 
 # Tổng chỉ số cả bộ giáp BẢN CÀY CHAY (ngang giáp Sắt, không skill/hiệu ứng)
 free-armor-stats:
@@ -42,6 +47,19 @@ prices-coin:
   anime_saitama: 119
   anime_gojo: 149
   anime_gojo_shinjuku: 149
+  anime_naruto_kurama: 139
+  anime_akatsuki: 139
+  # 5 Vũ khí Naruto bản Coin (OP, đã gắn sẵn CustomModelData 78202-78206)
+  kiem_kusanagi: 89
+  dai_dao_samehada: 95
+  quat_gunbai: 89
+  luoi_hai_hidan: 85
+  gay_luc_dao: 109
+
+# Vũ khí mua bằng tiền Vault (cày chay)
+prices-vault:
+  kunai_phi_loi_than: 50000.0
+  kunai-pack-amount: 16
 
 # Giá đổi từng món BẢN CÀY CHAY (nguyên liệu giao dịch tự do)
 trade-costs:
@@ -74,23 +92,33 @@ mob-drops:
 # Cấu hình hồi chiêu và sát thương kỹ năng
 skills:
   gojo-purple-cooldown: 14
-  gojo-purple-damage: 24.0
+  gojo-purple-damage: 34.0
   gojo-void-cooldown: 22
   gojo-void-duration-seconds: 6
   saitama-punch-cooldown: 12
-  saitama-punch-damage: 26.0
+  saitama-punch-damage: 38.0
   saitama-barrage-cooldown: 16
-  saitama-barrage-damage-per-hit: 6.5
+  saitama-barrage-damage-per-hit: 9.0
   bluelock-shot-cooldown: 10
-  bluelock-shot-damage: 20.0
+  bluelock-shot-damage: 30.0
   bluelock-vision-cooldown: 18
   butler-knives-cooldown: 8
-  butler-knives-damage: 14.0
+  butler-knives-damage: 22.0
   butler-time-cooldown: 18
   maid-heal-radius: 6.0
   maid-heal-amount: 1.5
-  sword-cooldown: 8
-  sword-base-damage: 22.0
+  sword-cooldown: 6
+  sword-base-damage: 34.0
+  naruto-rasengan-cooldown: 12
+  naruto-rasengan-damage: 34.0
+  naruto-kurama-cooldown: 20
+  akatsuki-push-cooldown: 14
+  akatsuki-push-damage: 32.0
+  akatsuki-amaterasu-cooldown: 18
+  akatsuki-amaterasu-damage-per-tick: 7.5
+  naruto-weapon-cooldown: 6
+  naruto-weapon-base-damage: 32.0
+  kunai-throw-damage: 18.0
 
 # Thông báo hạ gục riêng thuần Việt (chỉ kích hoạt với bản Mua & Nhật Luân Vô Hạn Đao)
 kill-announcements:
@@ -104,6 +132,14 @@ kill-announcements:
   anime_maid_nam: "&d[SoraAnime] &f{attacker} &7đã dọn sạch &f{victim} &7bằng phép Hầu Gái &d♥"
   anime_butler_nam: "&e[SoraAnime] &6{attacker} &7đã tiễn &f{victim} &7rời bàn tiệc đúng giờ!"
   infinity_sword: "&c[SoraAnime] &e{attacker} &7đã trảm &f{victim} &7dưới ánh đèn &c&lVô Hạn Thành&7!"
+  anime_naruto_kurama: "&6[SoraAnime] &e{attacker} &7đã nghiền nát &f{victim} &7bằng &b&lLoa Toàn Hoàn Cửu Vĩ&7!"
+  anime_akatsuki: "&4[SoraAnime] &c{attacker} &7đã tiễn &f{victim} &7vào hư vô bằng &4&lThần La Thiên Chinh&7!"
+  kunai_phi_loi_than: "&e[SoraAnime] &f{attacker} &7vừa phóng &e&lKunai Phi Lôi Thần &7hạ gục &f{victim} &7trong chớp mắt!"
+  kiem_kusanagi: "&b[SoraAnime] &f{attacker} &7đã xuyên thủng &f{victim} &7bằng &b&lKiếm Kusanagi Lôi Độn&7!"
+  dai_dao_samehada: "&3[SoraAnime] &9{attacker} &7đã nuốt chửng linh lực của &f{victim} &7bằng &3&lĐại Đao Samehada&7!"
+  quat_gunbai: "&c[SoraAnime] &f{attacker} &7đã thổi bay &f{victim} &7bằng &c&lQuạt Chiến Gunbai&7!"
+  luoi_hai_hidan: "&4[SoraAnime] &c{attacker} &7đã hiến tế &f{victim} &7dưới &4&lLưỡi Hái Tam Nhận&7!"
+  gay_luc_dao: "&6[SoraAnime] &e{attacker} &7đã xóa sổ &f{victim} &7bằng &6&lGậy Lục Đạo Cầu Đạo Ngọc&7!"
 
 # Cấu hình 3 Trùm Sự Kiện siêu mạnh (Raid Boss)
 boss:
@@ -112,7 +148,7 @@ boss:
     # Khung giờ tự xuất hiện theo giờ Việt Nam (UTC+7)
     hours: [12, 15, 19, 21]
     minute: 0
-  # Tọa độ mặc định (dùng /soraanime boss setspawn để cập nhật nhanh trong game)
+  # Tọa độ mặc định (dùng /anime boss setspawn để cập nhật nhanh trong game)
   spawn:
     world: "world"
     x: 0.5

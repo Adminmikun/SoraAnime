@@ -4,11 +4,17 @@ import com.soramc.anime.SoraAnimePlugin;
 import com.soramc.anime.item.AnimeItemFactory;
 import com.soramc.anime.model.AnimeSetType;
 import com.soramc.anime.model.MaterialType;
+import com.soramc.anime.model.NarutoWeaponType;
 import com.soramc.anime.util.TextUtil;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Monster;
+import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Trident;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -29,11 +35,29 @@ public final class KillAnnouncementListener implements Listener {
 
     private final SoraAnimePlugin plugin;
     private final AnimeItemFactory factory;
+    private final NamespacedKey keyThrownKunai;
     private final Map<UUID, Long> broadcastCooldowns = new ConcurrentHashMap<>();
+    private final Map<UUID, Long> recentKunaiVictims = new ConcurrentHashMap<>();
 
     public KillAnnouncementListener(SoraAnimePlugin plugin, AnimeItemFactory factory) {
         this.plugin = plugin;
         this.factory = factory;
+        this.keyThrownKunai = new NamespacedKey(plugin, "thrown_kunai");
+    }
+
+    public void markKunaiHit(UUID victimId) {
+        long now = System.currentTimeMillis();
+        if (recentKunaiVictims.size() > 32) {
+            recentKunaiVictims.entrySet().removeIf(e -> now > e.getValue());
+        }
+        recentKunaiVictims.put(victimId, now + 1500L);
+    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent event) {
+        UUID id = event.getPlayer().getUniqueId();
+        broadcastCooldowns.remove(id);
+        recentKunaiVictims.remove(id);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -43,7 +67,7 @@ public final class KillAnnouncementListener implements Listener {
         if (killer == null || killer.equals(victim)) {
             return;
         }
-        announceKill(killer, victim.getName(), true);
+        announceKill(killer, victim, victim.getName(), true);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -71,14 +95,14 @@ public final class KillAnnouncementListener implements Listener {
         }
 
         // ActionBar kill message for normal mobs (Boss death broadcast is handled by BossManager)
-        if (!plugin.getBossManager().isBoss(entity)) {
+        if (!plugin.getBossManager().isBossOrMinion(entity)) {
             String mobName = entity.customName() != null ? TextUtil.plain(entity.customName()) : entity.getType().name();
-            announceKill(killer, mobName, false);
+            announceKill(killer, entity, mobName, false);
         }
     }
 
-    public void announceKill(Player killer, String victimName, boolean broadcast) {
-        String key = resolveKillKey(killer);
+    public void announceKill(Player killer, LivingEntity victim, String victimName, boolean broadcast) {
+        String key = resolveKillKey(killer, victim);
         if (key == null) {
             return;
         }
@@ -103,11 +127,29 @@ public final class KillAnnouncementListener implements Listener {
         }
     }
 
-    public String resolveKillKey(Player killer) {
+    public String resolveKillKey(Player killer, LivingEntity victim) {
+        // 1. Check thrown Kunai Phi Lôi Thần kill (works even if player threw last Kunai or switched slots!)
+        if (victim != null) {
+            Long expire = recentKunaiVictims.remove(victim.getUniqueId());
+            if (expire != null && System.currentTimeMillis() <= expire) {
+                return NarutoWeaponType.KUNAI_PHI_LOI_THAN.getId();
+            }
+            if (victim.getLastDamageCause() instanceof EntityDamageByEntityEvent dmgEvent
+                    && dmgEvent.getDamager() instanceof Trident trident
+                    && trident.getPersistentDataContainer().has(keyThrownKunai, PersistentDataType.BYTE)) {
+                return NarutoWeaponType.KUNAI_PHI_LOI_THAN.getId();
+            }
+        }
+        // 2. Check held weapon
         ItemStack hand = killer.getInventory().getItemInMainHand();
         if (factory.isInfinitySword(hand)) {
             return "infinity_sword";
         }
+        NarutoWeaponType nw = factory.getNarutoWeapon(hand);
+        if (nw != null) {
+            return nw.getId();
+        }
+        // 3. Fallback to active Premium armor set
         AnimeSetType set = factory.getActivePremiumSet(killer);
         return set != null ? set.getId() : null;
     }

@@ -3,6 +3,7 @@ package com.soramc.anime.skill;
 import com.soramc.anime.SoraAnimePlugin;
 import com.soramc.anime.item.AnimeItemFactory;
 import com.soramc.anime.model.AnimeSetType;
+import com.soramc.anime.model.NarutoWeaponType;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
 import org.bukkit.Location;
@@ -53,6 +54,11 @@ public final class AuraTask extends BukkitRunnable {
             ItemStack mainHand = player.getInventory().getItemInMainHand();
             if (factory.isInfinitySword(mainHand)) {
                 spawnHeldSwordAura(player, factory.getSwordMode(mainHand), angle, accentTick);
+            } else {
+                NarutoWeaponType nw = factory.getNarutoWeapon(mainHand);
+                if (nw != null) {
+                    spawnHeldNarutoWeaponAura(player, nw, angle, accentTick);
+                }
             }
         }
     }
@@ -133,10 +139,30 @@ public final class AuraTask extends BukkitRunnable {
                     world.spawnParticle(Particle.END_ROD, base.clone().add(x * 0.55, 0.45, z * 0.55), 1, 0.05, 0.05, 0.05, 0.01);
                 }
             }
+            case NARUTO_KURAMA -> {
+                // Blazing golden-orange nine-tails chakra helix + flame wisps
+                double spiralY = ((tickStep % 10) / 10.0) * 1.7 - 0.8;
+                spawnDust(base.clone().add(x * 0.95, spiralY, z * 0.95), Color.fromRGB(255, 145, 0), 1.2f);
+                spawnDust(base.clone().add(-x * 0.95, -spiralY * 0.7, -z * 0.95), Color.fromRGB(255, 220, 65), 1.1f);
+                if (accentTick) {
+                    world.spawnParticle(Particle.FLAME, base.clone().add(0, -0.5, 0), 2, 0.45, 0.25, 0.45, 0.02);
+                }
+            }
+            case AKATSUKI -> {
+                // Crimson cloud embers + dark obsidian mist
+                spawnDust(base.clone().add(x * 0.95, waveY, z * 0.95), Color.fromRGB(215, 15, 25), 1.15f);
+                spawnDust(base.clone().add(-x * 0.95, -waveY, -z * 0.95), Color.fromRGB(30, 25, 38), 1.2f);
+                if (accentTick) {
+                    world.spawnParticle(Particle.SMOKE, base.clone().add(0, -0.4, 0), 2, 0.4, 0.25, 0.4, 0.015);
+                }
+            }
         }
     }
 
     private void pulseMaidHeal(Player caster, AnimeSetType set) {
+        if (plugin.getConfig().getStringList("general.disabled-worlds").contains(caster.getWorld().getName())) {
+            return;
+        }
         double radius = plugin.getConfig().getDouble("skills.maid-heal-radius", 6.0);
         double healAmount = plugin.getConfig().getDouble("skills.maid-heal-amount", 1.5);
         double radiusSq = radius * radius;
@@ -217,6 +243,31 @@ public final class AuraTask extends BukkitRunnable {
                     world.spawnParticle(Particle.END_ROD, bladeAnchor, 1, 0.18, 0.22, 0.18, 0.01);
                 }
             }
+        }
+    }
+
+    private void spawnHeldNarutoWeaponAura(Player player, NarutoWeaponType weapon, double angle, boolean accentTick) {
+        Location eye = player.getEyeLocation();
+        Vector dir = SkillManager.safeNormalize(eye.getDirection(), new Vector(0, 0, 1));
+        Vector upRef = Math.abs(dir.getY()) > 0.95 ? new Vector(1, 0, 0) : new Vector(0, 1, 0);
+        Vector right = SkillManager.safeNormalize(dir.clone().crossProduct(upRef), new Vector(1, 0, 0));
+
+        Location anchor = player.getLocation().add(0, 1.05, 0)
+                .add(right.clone().multiply(0.55))
+                .add(dir.clone().multiply(0.35));
+        Location spark = anchor.clone().add(Math.cos(angle * 2.0) * 0.28, Math.sin(angle * 2.0) * 0.24, Math.sin(angle * 2.0) * 0.28);
+        World world = player.getWorld();
+
+        spawnDust(spark, accentTick ? weapon.getPrimaryColor() : weapon.getSecondaryColor(), 1.0f);
+        if (!accentTick) {
+            return;
+        }
+        switch (weapon) {
+            case KUNAI_PHI_LOI_THAN, KIEM_KUSANAGI -> world.spawnParticle(Particle.ELECTRIC_SPARK, anchor, 2, 0.2, 0.22, 0.2, 0.04);
+            case DAI_DAO_SAMEHADA -> world.spawnParticle(Particle.SPLASH, anchor, 2, 0.2, 0.2, 0.2, 0.05);
+            case QUAT_GUNBAI -> world.spawnParticle(Particle.FLAME, anchor, 1, 0.18, 0.2, 0.18, 0.02);
+            case LUOI_HAI_HIDAN -> world.spawnParticle(Particle.CRIT, anchor, 2, 0.2, 0.2, 0.2, 0.04);
+            case GAY_LUC_DAO -> world.spawnParticle(Particle.END_ROD, anchor, 1, 0.2, 0.22, 0.2, 0.01);
         }
     }
 

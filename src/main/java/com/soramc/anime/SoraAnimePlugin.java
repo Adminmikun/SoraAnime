@@ -34,13 +34,13 @@ public final class SoraAnimePlugin extends JavaPlugin {
         this.killListener = new KillAnnouncementListener(this, itemFactory);
         this.menuManager = new AnimeMenuManager(this, itemFactory);
 
-        getServer().getPluginManager().registerEvents(new ItemProtectionListener(this, itemFactory), this);
+        getServer().getPluginManager().registerEvents(new ItemProtectionListener(itemFactory), this);
         getServer().getPluginManager().registerEvents(new SkillManager(this, itemFactory), this);
         getServer().getPluginManager().registerEvents(killListener, this);
         getServer().getPluginManager().registerEvents(bossManager, this);
         getServer().getPluginManager().registerEvents(menuManager, this);
 
-        PluginCommand cmd = getCommand("soraanime");
+        PluginCommand cmd = getCommand("anime");
         if (cmd != null) {
             SoraAnimeCommand executor = new SoraAnimeCommand(this);
             cmd.setExecutor(executor);

@@ -133,6 +133,34 @@ public enum AnimeSetType {
             "&f▪ &fPhóng 3 Dao Bạc &8— &7Chạm phải",
             "&6▪ &fNgưng Đọng Thời Gian &8— &7Ngồi + Chạm phải",
             "Âu phục quản gia sưu tập"
+    ),
+    NARUTO_KURAMA(
+            "anime_naruto_kurama",
+            "Naruto Cửu Vĩ",
+            "&6&l",
+            "soramc:anime_naruto_kurama",
+            16747520,
+            true,
+            true,
+            78111, 78112, 78113, 78114,
+            "Chiến bào Hiền Nhân bừng cháy hào quang Cửu Vĩ",
+            "&b▪ &fLoa Toàn Hoàn &8— &7Tay không + Chạm phải",
+            "&6▪ &fBộc Phát Cửu Vĩ &8— &7Tay không + Ngồi + Chạm phải",
+            "Trang phục nhẫn giả Cửu Vĩ sưu tập"
+    ),
+    AKATSUKI(
+            "anime_akatsuki",
+            "Áo Choàng Akatsuki",
+            "&4&l",
+            "soramc:anime_akatsuki",
+            1579038,
+            true,
+            true,
+            78121, 78122, 78123, 78124,
+            "Hắc bào mây đỏ mang sức mạnh Luân Hồi Nhãn",
+            "&f▪ &fThần La Thiên Chinh &8— &7Tay không + Chạm phải",
+            "&5▪ &fThiên Chiếu &8— &7Tay không + Ngồi + Chạm phải",
+            "Áo choàng mây đỏ sưu tập"
     );
 
     private final String id;
@@ -275,6 +303,10 @@ public enum AnimeSetType {
 
     public boolean isBlueLockSet() {
         return this == BLUELOCK || this == BLUELOCK_BM;
+    }
+
+    public boolean isNarutoSet() {
+        return this == NARUTO_KURAMA || this == AKATSUKI;
     }
 
     public String getPremiumTagline() {

@@ -4,6 +4,7 @@ import com.soramc.anime.SoraAnimePlugin;
 import com.soramc.anime.model.AnimeSetType;
 import com.soramc.anime.model.ArmorTier;
 import com.soramc.anime.model.MaterialType;
+import com.soramc.anime.model.NarutoWeaponType;
 import com.soramc.anime.util.TextUtil;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Material;
@@ -43,6 +44,7 @@ public final class AnimeItemFactory {
     private final NamespacedKey keyTier;
     private final NamespacedKey keyMaterialId;
     private final NamespacedKey keySwordMode;
+    private final NamespacedKey keyWeaponId;
 
     public AnimeItemFactory(SoraAnimePlugin plugin) {
         this.plugin = plugin;
@@ -51,6 +53,7 @@ public final class AnimeItemFactory {
         this.keyTier = new NamespacedKey(plugin, "tier");
         this.keyMaterialId = new NamespacedKey(plugin, "material_id");
         this.keySwordMode = new NamespacedKey(plugin, "sword_mode");
+        this.keyWeaponId = new NamespacedKey(plugin, "weapon_id");
     }
 
     public ItemStack createArmorPiece(AnimeSetType set, EquipmentSlot slot, ArmorTier tier) {
@@ -66,14 +69,16 @@ public final class AnimeItemFactory {
         meta.setColor(set.getLeatherColor());
         meta.addItemFlags(ItemFlag.HIDE_DYE);
 
-        // Java Leaf 26.2 equippable component
-        EquippableComponent eq = meta.getEquippable();
-        eq.setSlot(slot);
-        NamespacedKey assetKey = NamespacedKey.fromString(set.getEquipmentAssetId());
-        if (assetKey != null) {
-            eq.setModel(assetKey);
+        // Java Leaf 26.2 equippable component (Naruto sets wait for naruto-pack.enabled=true so dyed armor stays clean)
+        if (!set.isNarutoSet() || plugin.getConfig().getBoolean("naruto-pack.enabled", false)) {
+            EquippableComponent eq = meta.getEquippable();
+            eq.setSlot(slot);
+            NamespacedKey assetKey = NamespacedKey.fromString(set.getEquipmentAssetId());
+            if (assetKey != null) {
+                eq.setModel(assetKey);
+            }
+            meta.setEquippable(eq);
         }
-        meta.setEquippable(eq);
 
         // Bedrock Geyser custom_model_data mapping
         int cmd = set.getCustomModelData(slot);
@@ -94,8 +99,19 @@ public final class AnimeItemFactory {
 
         if (tier == ArmorTier.PREMIUM) {
             meta.setUnbreakable(true);
-            int protLevel = Math.max(1, cfg.getInt("premium-armor-stats.protection-level", 5));
+            int protLevel = Math.max(1, cfg.getInt("premium-armor-stats.protection-level", 7));
             meta.addEnchant(Enchantment.PROTECTION, protLevel, true);
+            meta.addEnchant(Enchantment.THORNS, 3, true);
+            if (slot == EquipmentSlot.HEAD) {
+                meta.addEnchant(Enchantment.RESPIRATION, 5, true);
+                meta.addEnchant(Enchantment.AQUA_AFFINITY, 1, true);
+            } else if (slot == EquipmentSlot.LEGS) {
+                meta.addEnchant(Enchantment.SWIFT_SNEAK, 3, true);
+            } else if (slot == EquipmentSlot.FEET) {
+                meta.addEnchant(Enchantment.FEATHER_FALLING, 6, true);
+                meta.addEnchant(Enchantment.DEPTH_STRIDER, 3, true);
+                meta.addEnchant(Enchantment.SOUL_SPEED, 3, true);
+            }
 
             double totalArmor = cfg.getDouble("premium-armor-stats.total-armor", 32.0);
             double totalTough = cfg.getDouble("premium-armor-stats.total-toughness", 20.0);
@@ -158,11 +174,13 @@ public final class AnimeItemFactory {
             return stack;
         }
         meta.setUnbreakable(true);
-        meta.addEnchant(Enchantment.SHARPNESS, 10, true);
-        meta.addEnchant(Enchantment.LOOTING, 5, true);
-        meta.addEnchant(Enchantment.SWEEPING_EDGE, 5, true);
+        meta.addEnchant(Enchantment.SHARPNESS, 15, true);
+        meta.addEnchant(Enchantment.SMITE, 10, true);
+        meta.addEnchant(Enchantment.BANE_OF_ARTHROPODS, 10, true);
+        meta.addEnchant(Enchantment.LOOTING, 7, true);
+        meta.addEnchant(Enchantment.SWEEPING_EDGE, 7, true);
+        meta.addEnchant(Enchantment.FIRE_ASPECT, 5, true);
         meta.addEnchant(Enchantment.KNOCKBACK, 2, true);
-        meta.addEnchant(Enchantment.FIRE_ASPECT, 3, true);
 
         PersistentDataContainer pdc = meta.getPersistentDataContainer();
         pdc.set(keyItemKind, PersistentDataType.STRING, "infinity_sword");
@@ -184,6 +202,103 @@ public final class AnimeItemFactory {
 
         stack.setItemMeta(meta);
         return stack;
+    }
+
+    public ItemStack createNarutoWeapon(NarutoWeaponType type) {
+        return createNarutoWeapon(type, 1);
+    }
+
+    public ItemStack createNarutoWeapon(NarutoWeaponType type, int amount) {
+        int clamped = type.isVaultMoney() ? Math.max(1, Math.min(16, amount)) : 1;
+        ItemStack stack = new ItemStack(type.getMaterial(), clamped);
+        ItemMeta meta = stack.getItemMeta();
+        if (meta == null) {
+            return stack;
+        }
+        meta.setUnbreakable(true);
+        switch (type) {
+            case KUNAI_PHI_LOI_THAN -> {
+                // 50,000$ Vault money throwable Kunai (Trident): stacks up to 16, vanishes on impact
+                meta.setMaxStackSize(16);
+                meta.addEnchant(Enchantment.SHARPNESS, 7, true);
+                meta.addEnchant(Enchantment.IMPALING, 5, true);
+            }
+            case KIEM_KUSANAGI -> {
+                meta.addEnchant(Enchantment.SHARPNESS, 14, true);
+                meta.addEnchant(Enchantment.SMITE, 8, true);
+                meta.addEnchant(Enchantment.LOOTING, 6, true);
+                meta.addEnchant(Enchantment.SWEEPING_EDGE, 6, true);
+                meta.addEnchant(Enchantment.KNOCKBACK, 2, true);
+            }
+            case DAI_DAO_SAMEHADA -> {
+                meta.addEnchant(Enchantment.SHARPNESS, 15, true);
+                meta.addEnchant(Enchantment.SMITE, 8, true);
+                meta.addEnchant(Enchantment.LOOTING, 6, true);
+                meta.addEnchant(Enchantment.SWEEPING_EDGE, 6, true);
+                meta.addEnchant(Enchantment.FIRE_ASPECT, 3, true);
+                meta.addEnchant(Enchantment.KNOCKBACK, 2, true);
+            }
+            case QUAT_GUNBAI -> {
+                meta.addEnchant(Enchantment.SHARPNESS, 14, true);
+                meta.addEnchant(Enchantment.SMITE, 8, true);
+                meta.addEnchant(Enchantment.EFFICIENCY, 7, true);
+                meta.addEnchant(Enchantment.FIRE_ASPECT, 5, true);
+                meta.addEnchant(Enchantment.KNOCKBACK, 3, true);
+                meta.addEnchant(Enchantment.LOOTING, 5, true);
+            }
+            case LUOI_HAI_HIDAN -> {
+                meta.addEnchant(Enchantment.SHARPNESS, 14, true);
+                meta.addEnchant(Enchantment.SMITE, 8, true);
+                meta.addEnchant(Enchantment.LOOTING, 7, true);
+                meta.addEnchant(Enchantment.SWEEPING_EDGE, 6, true);
+                meta.addEnchant(Enchantment.FIRE_ASPECT, 4, true);
+            }
+            case GAY_LUC_DAO -> {
+                meta.addEnchant(Enchantment.SHARPNESS, 15, true);
+                meta.addEnchant(Enchantment.SMITE, 10, true);
+                meta.addEnchant(Enchantment.FIRE_ASPECT, 5, true);
+                meta.addEnchant(Enchantment.KNOCKBACK, 3, true);
+                meta.addEnchant(Enchantment.LOOTING, 7, true);
+            }
+        }
+
+        if (type.getCustomBaseAttackDamage() > 0.0) {
+            addAttr(meta, Attribute.ATTACK_DAMAGE, "nw_dmg_" + type.getId(),
+                    type.getCustomBaseAttackDamage(), AttributeModifier.Operation.ADD_NUMBER, EquipmentSlotGroup.MAINHAND);
+        }
+
+        CustomModelDataComponent cmdComp = meta.getCustomModelDataComponent();
+        cmdComp.setFloats(List.of((float) type.getCustomModelData()));
+        meta.setCustomModelDataComponent(cmdComp);
+
+        PersistentDataContainer pdc = meta.getPersistentDataContainer();
+        pdc.set(keyItemKind, PersistentDataType.STRING, "naruto_weapon");
+        pdc.set(keyWeaponId, PersistentDataType.STRING, type.getId());
+
+        meta.displayName(TextUtil.color(type.getColoredName()));
+        List<Component> lore = new ArrayList<>();
+        lore.add(TextUtil.color("&8&o" + type.getTagline()));
+        lore.add(TextUtil.color(""));
+        lore.add(TextUtil.color("&6✦ &eNhẫn Thuật Độc Quyền:"));
+        lore.add(TextUtil.color("  " + type.getSkillLine1()));
+        lore.add(TextUtil.color("  " + type.getSkillLine2()));
+        lore.add(TextUtil.color(""));
+        lore.add(TextUtil.color("&7▸ &dKèm hiệu ứng rút, cầm, chém & thông báo hạ gục riêng"));
+        meta.lore(lore);
+
+        stack.setItemMeta(meta);
+        return stack;
+    }
+
+    public NarutoWeaponType getNarutoWeapon(ItemStack stack) {
+        if (stack == null || stack.getType() == Material.AIR || !stack.hasItemMeta()) {
+            return null;
+        }
+        PersistentDataContainer pdc = stack.getItemMeta().getPersistentDataContainer();
+        if (!"naruto_weapon".equals(pdc.get(keyItemKind, PersistentDataType.STRING))) {
+            return null;
+        }
+        return NarutoWeaponType.fromId(pdc.get(keyWeaponId, PersistentDataType.STRING));
     }
 
     public ItemStack createMaterial(MaterialType type, int amount) {
@@ -388,19 +503,4 @@ public final class AnimeItemFactory {
         return Math.round(v * 1000.0) / 1000.0;
     }
 
-    private static String toRoman(int n) {
-        return switch (n) {
-            case 1 -> "I";
-            case 2 -> "II";
-            case 3 -> "III";
-            case 4 -> "IV";
-            case 5 -> "V";
-            case 6 -> "VI";
-            case 7 -> "VII";
-            case 8 -> "VIII";
-            case 9 -> "IX";
-            case 10 -> "X";
-            default -> String.valueOf(n);
-        };
-    }
 }

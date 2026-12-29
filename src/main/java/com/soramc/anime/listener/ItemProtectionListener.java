@@ -1,15 +1,15 @@
 package com.soramc.anime.listener;
 
-import com.soramc.anime.SoraAnimePlugin;
 import com.soramc.anime.item.AnimeItemFactory;
-import com.soramc.anime.util.TextUtil;
-import net.kyori.adventure.text.Component;
+import com.soramc.anime.model.NarutoWeaponType;
 import org.bukkit.Material;
-import org.bukkit.block.Block;
+import org.bukkit.block.Crafter;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.block.CrafterCraftEvent;
+import org.bukkit.event.enchantment.EnchantItemEvent;
 import org.bukkit.event.inventory.PrepareAnvilEvent;
 import org.bukkit.event.inventory.PrepareGrindstoneEvent;
 import org.bukkit.event.inventory.PrepareItemCraftEvent;
@@ -20,21 +20,23 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 
 /**
- * Blocks dyeing, cauldron washing, renaming, smithing trim, and grindstone disenchanting on SoraAnime items,
- * while allowing normal enchanting via Enchanting Table and Anvil Enchanted Books.
+ * Protects all SoraAnime armor pieces, weapons, and materials:
+ * - Blocks dyeing (crafting table, 1.21 Crafter block, & cauldron washing)
+ * - Blocks renaming via Anvil (allows Enchanted Books on armor/Coin weapons while preserving original name)
+ * - Blocks ALL anvil & enchanting-table enchants on Kunai Phi Lôi Thần (prevents Riptide/Loyalty exploit)
+ * - Blocks Armor Trim / Netherite upgrade via Smithing Table
+ * - Blocks Grindstone disenchanting (prevents stripping OP enchants / free XP exploit)
  */
 public final class ItemProtectionListener implements Listener {
 
-    private final SoraAnimePlugin plugin;
     private final AnimeItemFactory factory;
 
-    public ItemProtectionListener(SoraAnimePlugin plugin, AnimeItemFactory factory) {
-        this.plugin = plugin;
+    public ItemProtectionListener(AnimeItemFactory factory) {
         this.factory = factory;
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
-    public void onCraftDye(PrepareItemCraftEvent event) {
+    public void onCraft(PrepareItemCraftEvent event) {
         for (ItemStack item : event.getInventory().getMatrix()) {
             if (factory.isAnimeItem(item)) {
                 event.getInventory().setResult(null);
@@ -44,25 +46,36 @@ public final class ItemProtectionListener implements Listener {
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onCrafterCraft(CrafterCraftEvent event) {
+        if (event.getBlock().getState() instanceof Crafter crafter) {
+            for (ItemStack item : crafter.getInventory().getContents()) {
+                if (factory.isAnimeItem(item)) {
+                    event.setCancelled(true);
+                    return;
+                }
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onCauldronWash(PlayerInteractEvent event) {
-        if (event.getAction() != Action.RIGHT_CLICK_BLOCK) {
+        if (event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getClickedBlock() == null) {
             return;
         }
-        Block block = event.getClickedBlock();
-        if (block == null || block.getType() != Material.WATER_CAULDRON) {
+        Material blockType = event.getClickedBlock().getType();
+        if (blockType != Material.WATER_CAULDRON && blockType != Material.CAULDRON) {
             return;
         }
-        ItemStack hand = event.getItem();
-        if (factory.isAnimeItem(hand)) {
+        if (factory.isAnimeItem(event.getItem())) {
             event.setCancelled(true);
-            event.getPlayer().sendMessage(TextUtil.color(plugin.prefix() + "&cKhông thể rửa hoặc đổi màu trang bị SoraAnime."));
         }
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
-    public void onSmithingTrim(PrepareSmithingEvent event) {
-        for (ItemStack item : event.getInventory().getContents()) {
-            if (factory.isAnimeItem(item)) {
+    public void onSmithing(PrepareSmithingEvent event) {
+        for (int i = 0; i < 3; i++) {
+            ItemStack slot = event.getInventory().getItem(i);
+            if (factory.isAnimeItem(slot)) {
                 event.setResult(null);
                 return;
             }
@@ -79,35 +92,50 @@ public final class ItemProtectionListener implements Listener {
         }
     }
 
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onEnchantTable(EnchantItemEvent event) {
+        if (factory.isAnimeItem(event.getItem())) {
+            event.setCancelled(true);
+        }
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onAnvilPrepare(PrepareAnvilEvent event) {
         AnvilInventory inv = event.getInventory();
-        ItemStack first = inv.getFirstItem();
-        ItemStack second = inv.getSecondItem();
+        ItemStack first = inv.getItem(0);
+        ItemStack second = inv.getItem(1);
+
+        boolean firstAnime = factory.isAnimeItem(first);
+        boolean secondAnime = factory.isAnimeItem(second);
+        if (!firstAnime && !secondAnime) {
+            return;
+        }
+
+        // Disallow combining two anime items or putting anime item in second slot
+        if (secondAnime || first == null) {
+            event.setResult(null);
+            return;
+        }
+
+        // Block all anvil operations on throwable Kunai (prevents Riptide/Loyalty/Channeling abuse)
+        if (factory.getNarutoWeapon(first) == NarutoWeaponType.KUNAI_PHI_LOI_THAN) {
+            event.setResult(null);
+            return;
+        }
+
+        // Block rename-only operations or non-book second items
+        if (second == null || second.getType() != Material.ENCHANTED_BOOK) {
+            event.setResult(null);
+            return;
+        }
+
+        // Allow enchanting via Enchanted Book, but force original displayName to prevent renaming
         ItemStack result = event.getResult();
-
-        if (!factory.isAnimeItem(first) && !factory.isAnimeItem(second)) {
-            return;
-        }
-        if (factory.isAnimeItem(second)) {
-            event.setResult(null);
-            return;
-        }
-        if (second == null || second.getType() == Material.AIR) {
-            event.setResult(null);
-            return;
-        }
-        if (second.getType() != Material.ENCHANTED_BOOK) {
-            event.setResult(null);
-            return;
-        }
-
-        if (result != null && first != null && first.hasItemMeta()) {
+        if (result != null && first.hasItemMeta()) {
             ItemMeta firstMeta = first.getItemMeta();
             ItemMeta resMeta = result.getItemMeta();
-            if (firstMeta != null && resMeta != null) {
-                Component origName = firstMeta.displayName();
-                resMeta.displayName(origName);
+            if (firstMeta != null && resMeta != null && firstMeta.hasDisplayName()) {
+                resMeta.displayName(firstMeta.displayName());
                 result.setItemMeta(resMeta);
                 event.setResult(result);
             }
